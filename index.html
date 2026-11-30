@@ -2147,6 +2147,31 @@ function roundCardStatsHtml(r, summary){
   </div>`;
 }
 
+// Collapses a round list so a multi-fourball competition shows as one row (linking to its
+// Competition page) instead of one row per fourball - the competition already has its own
+// overview page, so listing every fourball separately here is just noise. Picks Fourball 1 as
+// the representative (its own players/scores still feed "My rounds" personal stats), strips
+// the " — Fourball N" suffix competition rounds get named with, and rolls every sibling's
+// status into one: "Final" only once every fourball in it is finished.
+function groupRoundsByCompetition(rounds){
+  const seen = new Set();
+  const out = [];
+  rounds.forEach(r => {
+    if (!r.competitionId){ out.push(r); return; }
+    if (seen.has(r.competitionId)) return;
+    seen.add(r.competitionId);
+    const siblings = rounds.filter(x => x.competitionId === r.competitionId);
+    const first = siblings.slice().sort((a,b) => (a.fourballIndex||0) - (b.fourballIndex||0))[0];
+    out.push({
+      ...first,
+      name: (first.name || "").replace(/ — Fourball \d+$/, ""),
+      competitionFourballCount: siblings.length,
+      status: siblings.every(s => s.status === "finished") ? "finished" : "active",
+    });
+  });
+  return out;
+}
+
 function renderHistory(){
   mountPage({
     title: "Playing history",
@@ -2168,7 +2193,7 @@ function renderHistory(){
   if (currentUser){
     loadMyRoundsList(currentUser.uid).then(async (rounds) => {
       const card = document.getElementById("myRoundsListCard");
-      const active = rounds.filter(r => !r.deleted);
+      const active = groupRoundsByCompetition(rounds.filter(r => !r.deleted));
       if (active.length === 0){
         card.innerHTML = `<p class="muted">No rounds yet under this account — rounds you create while signed in will show up here.</p>`;
         return;
@@ -2178,31 +2203,31 @@ function renderHistory(){
       const summaries = await Promise.all(active.map(r => loadRoundScoreSummary(r)));
       card.innerHTML = active.map((r, i) => `
         <div class="round-card">
-          <div class="round-card-info round-item" data-round="${r.id}" role="button" tabindex="0" style="cursor:pointer;">
+          <div class="round-card-info round-item" data-round="${r.id}" ${r.competitionId ? `data-competition="${r.competitionId}"` : ""} role="button" tabindex="0" style="cursor:pointer;">
             <strong>${escapeHtml(r.name)}</strong>${r.creatorIsPlaying === false ? ` <span class="pill mode" style="background:var(--gold-dim);">Marking</span>` : ""}
-            <div class="muted" style="font-size:.78rem;">${escapeHtml(r.courseName) || ""}${r.roundDate ? " · " + escapeHtml(r.roundDate) : ""}${r.teeBox ? " · " + r.teeBox + " tees" : ""}</div>
+            <div class="muted" style="font-size:.78rem;">${escapeHtml(r.courseName) || ""}${r.roundDate ? " · " + escapeHtml(r.roundDate) : ""}${r.teeBox ? " · " + r.teeBox + " tees" : ""}${r.competitionFourballCount ? ` · ${r.competitionFourballCount} fourballs` : ""}</div>
           </div>
           ${roundCardStatsHtml(r, summaries[i])}
         </div>`).join("");
       card.querySelectorAll(".round-item").forEach(el => {
-        el.addEventListener("click", () => { location.hash = `#/score/${el.dataset.round}`; });
+        el.addEventListener("click", () => { location.hash = el.dataset.competition ? `#/competition/${el.dataset.competition}` : `#/score/${el.dataset.round}`; });
       });
     });
   }
 
   loadRoundsList().then(rounds => {
     const card = document.getElementById("roundsListCard");
-    const active = rounds.filter(r => !r.deleted);
-    const deleted = rounds.filter(r => r.deleted);
+    const active = groupRoundsByCompetition(rounds.filter(r => !r.deleted));
+    const deleted = groupRoundsByCompetition(rounds.filter(r => r.deleted));
 
     const itemHtml = (r, isDeleted) => `
       <div class="round-card"${isDeleted ? ` style="opacity:.6;"` : ""}>
-        <div class="round-card-info round-item" data-round="${r.id}" role="button" tabindex="0" style="cursor:${isDeleted ? "default" : "pointer"};">
+        <div class="round-card-info round-item" data-round="${r.id}" ${r.competitionId ? `data-competition="${r.competitionId}"` : ""} role="button" tabindex="0" style="cursor:${isDeleted ? "default" : "pointer"};">
           <strong>${escapeHtml(r.name)}</strong>
-          <div class="muted" style="font-size:.78rem;">${escapeHtml(r.courseName) || ""}${r.roundDate ? " · " + escapeHtml(r.roundDate) : ""}${r.teeBox ? " · " + r.teeBox + " tees" : ""}${r.competitionId ? ` · Fourball ${r.fourballIndex || ""}` : ""}</div>
+          <div class="muted" style="font-size:.78rem;">${escapeHtml(r.courseName) || ""}${r.roundDate ? " · " + escapeHtml(r.roundDate) : ""}${r.teeBox ? " · " + r.teeBox + " tees" : ""}${r.competitionFourballCount ? ` · ${r.competitionFourballCount} fourballs` : ""}</div>
         </div>
         ${isDeleted
-          ? `<button class="ghost restore-item" data-round="${r.id}" style="font-size:.75rem;padding:4px 10px;">Restore</button>`
+          ? `<button class="ghost restore-item" data-round="${r.id}" ${r.competitionId ? `data-competition="${r.competitionId}"` : ""} style="font-size:.75rem;padding:4px 10px;">Restore</button>`
           : `<span class="pill mode" style="background:${r.status==='finished' ? 'var(--brand-dim)' : 'var(--gold-dim)'};">${r.status === "finished" ? "Final" : "Active"}</span>`}
       </div>`;
 
@@ -2220,7 +2245,7 @@ function renderHistory(){
     card.innerHTML = html;
 
     card.querySelectorAll(".round-item").forEach(el => {
-      el.addEventListener("click", () => { location.hash = `#/score/${el.dataset.round}`; });
+      el.addEventListener("click", () => { location.hash = el.dataset.competition ? `#/competition/${el.dataset.competition}` : `#/score/${el.dataset.round}`; });
     });
     const toggleBtn = document.getElementById("toggleDeletedBtn");
     if (toggleBtn){
@@ -2233,7 +2258,8 @@ function renderHistory(){
     }
     card.querySelectorAll(".restore-item").forEach(btn => {
       btn.onclick = async () => {
-        await updateDoc(doc(db, "golf_rounds", btn.dataset.round), { deleted: false, deletedAt: null });
+        if (btn.dataset.competition) await restoreCompetition(btn.dataset.competition);
+        else await updateDoc(doc(db, "golf_rounds", btn.dataset.round), { deleted: false, deletedAt: null });
         renderHistory();
       };
     });
@@ -3063,7 +3089,7 @@ async function createCompetition(cfg){
     teamColorStyle: isPiekfyn ? teamColorStyle : null,
     teamAColor: isPiekfyn ? teamAColor : null, teamBColor: isPiekfyn ? teamBColor : null,
     courseName, roundDate, teeTime: teeTimesByFourball[0] || "", teeBox,
-    fourballCount, gameModes: modes, logoURL, createdAt: serverTimestamp()
+    fourballCount, gameModes: modes, logoURL, ownerUid: currentUser ? currentUser.uid : null, createdAt: serverTimestamp()
   });
 
   for (let fb = 1; fb <= fourballCount; fb++){
@@ -3170,14 +3196,21 @@ function startElapsedTimer(elId, startedAt){
   tick();
   elapsedTimerInterval = setInterval(tick, 30000);
 }
-function buildStartGateHtml(players){
+// `locked` is true for a competition round - handicaps there are set by the organiser for the
+// whole tournament, so whoever happens to tap "Start" on a fourball shouldn't be able to casually
+// change them (same "edit from the Competition page, not here" rule other tournament fields use).
+function buildStartGateHtml(players, locked){
   return `
     <div class="card" style="border-color:var(--gold);text-align:center;">
-      <strong>Check the names and handicaps below</strong>
-      <p class="muted" style="font-size:.85rem;margin:6px 0 10px;">Tap a handicap to fix it. Once everything looks right, tap Start to begin scoring and start the round timer.</p>
+      <strong>Check the names${locked ? "" : " and handicaps"} below</strong>
+      <p class="muted" style="font-size:.85rem;margin:6px 0 10px;">${locked
+        ? "Handicaps are set for the whole tournament by the organiser. Once everything looks right, tap Start to begin scoring and start the round timer."
+        : "Tap a handicap to fix it. Once everything looks right, tap Start to begin scoring and start the round timer."}</p>
       <table style="margin-bottom:12px;">
         <tr><th class="name-col">Player</th><th>Handicap</th></tr>
-        ${players.map(p => `<tr><td class="name-col">${escapeHtml(p.name)}</td><td><input type="number" class="hole-input hcp-edit-input" data-player="${p.id}" value="${p.playingHandicap}" style="width:60px;" onfocus="this.select()"></td></tr>`).join("")}
+        ${players.map(p => `<tr><td class="name-col">${escapeHtml(p.name)}</td><td>${locked
+          ? escapeHtml(String(p.playingHandicap))
+          : `<input type="number" class="hole-input hcp-edit-input" data-player="${p.id}" value="${p.playingHandicap}" style="width:60px;" onfocus="this.select()">`}</td></tr>`).join("")}
       </table>
       <button id="startRoundBtn" style="width:100%;">Start round</button>
     </div>`;
@@ -3238,7 +3271,7 @@ async function renderScorer(roundId){
   const spectatorUrl = location.origin + location.pathname + `#/spectate/${scorerData.round.spectatorCode}`;
   const finished = scorerData.round.status === "finished";
   const needsStart = !finished && !scorerData.round.startedAt && scorerData.scores.length === 0;
-  const isSolo = scorerData.round.scoringMode === "individual";
+  const isSolo = isSoloView();
   app.classList.toggle("solo-fullscreen", isSolo);
 
   app.innerHTML = `
@@ -3264,10 +3297,11 @@ async function renderScorer(roundId){
     <div id="scheduleTab" style="display:none;"></div>
 
     <div id="scoreTab">
+      ${finished ? "" : buildSelfScoreBannerHtml(scorerData.round, scorerData.players)}
       ${finished
         ? `<div class="card" style="text-align:center;border-color:var(--brand);"><strong>Round finished</strong><p class="muted" style="margin:4px 0 0;">Scores are locked. See the Leaderboards tab for final results.${finishedDurationText(scorerData.round)}</p></div>`
         : needsStart
-          ? buildStartGateHtml(scorerData.players)
+          ? buildStartGateHtml(scorerData.players, !!scorerData.round.competitionId)
           : (isSolo
             ? `<div class="solo-status-bar"><span id="elapsedTimer"></span><span id="estFinishTime"></span><span id="roundScoreToPar"></span></div>`
             : `<div class="row" style="margin:10px 0;justify-content:center;"><span id="elapsedTimer" class="muted" style="font-size:.85rem;"></span></div>`)}
@@ -3308,6 +3342,25 @@ async function renderScorer(roundId){
   if (needsStart) wireHandicapInputs(roundId, ".hcp-edit-input");
   const restoreBannerBtn = document.getElementById("restoreBannerBtn");
   if (restoreBannerBtn) restoreBannerBtn.onclick = () => restoreRound(roundId);
+  document.querySelectorAll(".claim-player-btn").forEach(btn => {
+    btn.onclick = async () => {
+      await claimPlayer(roundId, btn.dataset.player);
+      setSoloPlayerId(btn.dataset.player);
+      setSelfScoreOverride(roundId, true);
+      renderScorer(roundId);
+    };
+  });
+  document.querySelectorAll(".self-score-toggle").forEach(btn => {
+    btn.onclick = () => {
+      const toMe = btn.dataset.mode === "me";
+      if (toMe){
+        const mine = myClaimedPlayer();
+        if (mine) setSoloPlayerId(mine.id);
+      }
+      setSelfScoreOverride(roundId, toMe);
+      renderScorer(roundId);
+    };
+  });
 
   renderScheduleTab(spectatorUrl);
   if (!needsStart){
@@ -3356,7 +3409,8 @@ function renderScheduleTab(spectatorUrl){
     if (copyBtn) copyBtn.onclick = () => navigator.clipboard.writeText(spectatorUrl);
     const copyScoreBtn = document.getElementById("copyScoreLinkBtn");
     if (copyScoreBtn) copyScoreBtn.onclick = () => navigator.clipboard.writeText(copyScoreBtn.dataset.url);
-    document.getElementById("editScheduleBtn").onclick = () => { scheduleEditMode = true; renderScheduleTab(spectatorUrl); };
+    const editBtn = document.getElementById("editScheduleBtn");
+    if (editBtn) editBtn.onclick = () => { scheduleEditMode = true; renderScheduleTab(spectatorUrl); };
     const deleteBtn = document.getElementById("deleteRoundBtn");
     if (deleteBtn) deleteBtn.onclick = () => deleteRound(scorerData.round.id);
   } else {
@@ -3388,7 +3442,7 @@ async function renderScoringOnly(roundId){
   const spectatorUrl = location.origin + location.pathname + `#/spectate/${scorerData.round.spectatorCode}`;
   const finished = scorerData.round.status === "finished";
   const needsStart = !finished && !scorerData.round.startedAt && scorerData.scores.length === 0;
-  const isSolo = scorerData.round.scoringMode === "individual";
+  const isSolo = isSoloView();
   app.classList.toggle("solo-fullscreen", isSolo);
 
   app.innerHTML = `
@@ -3417,10 +3471,11 @@ async function renderScoringOnly(roundId){
         <input type="text" readonly value="${spectatorUrl}" onclick="this.select()">
         <button class="ghost" id="copyBtn">Copy</button>
       </div>
+      ${finished ? "" : buildSelfScoreBannerHtml(scorerData.round, scorerData.players)}
       ${finished
         ? `<div class="card" style="text-align:center;border-color:var(--brand);"><strong>Round finished</strong><p class="muted" style="margin:4px 0 0;">Scores are locked. See the Leaderboards tab for final results.${finishedDurationText(scorerData.round)}</p></div>`
         : needsStart
-          ? buildStartGateHtml(scorerData.players)
+          ? buildStartGateHtml(scorerData.players, !!scorerData.round.competitionId)
           : (isSolo
             ? `<div class="solo-status-bar"><span id="elapsedTimer"></span><span id="estFinishTime"></span><span id="roundScoreToPar"></span></div>`
             : `<div class="row" style="margin:10px 0;justify-content:center;"><span id="elapsedTimer" class="muted" style="font-size:.85rem;"></span></div>`)}
@@ -3463,6 +3518,25 @@ async function renderScoringOnly(roundId){
   if (needsStart) wireHandicapInputs(roundId, ".hcp-edit-input");
   const restoreBannerBtn = document.getElementById("restoreBannerBtn");
   if (restoreBannerBtn) restoreBannerBtn.onclick = () => restoreRound(roundId);
+  document.querySelectorAll(".claim-player-btn").forEach(btn => {
+    btn.onclick = async () => {
+      await claimPlayer(roundId, btn.dataset.player);
+      setSoloPlayerId(btn.dataset.player);
+      setSelfScoreOverride(roundId, true);
+      renderScoringOnly(roundId);
+    };
+  });
+  document.querySelectorAll(".self-score-toggle").forEach(btn => {
+    btn.onclick = () => {
+      const toMe = btn.dataset.mode === "me";
+      if (toMe){
+        const mine = myClaimedPlayer();
+        if (mine) setSoloPlayerId(mine.id);
+      }
+      setSelfScoreOverride(roundId, toMe);
+      renderScoringOnly(roundId);
+    };
+  });
 
   currentBundle = scorerData;
   if (!needsStart){
@@ -3496,12 +3570,16 @@ async function renderScoringOnly(roundId){
 }
 
 /* ---------- Schedule tab: view mode + edit mode ---------- */
+// Edit/Delete here are organiser-only, same UI-level guard as the competition page's controls -
+// anyone who ends up on this round's own #/score/ link (not the #/play/ one meant for sharing)
+// can still see this Schedule tab, but only the round's owner gets the buttons that change it.
 function buildScheduleViewHtml(bundle, spectatorUrl){
   const { round, holes, players } = bundle;
+  const isOwner = !!(currentUser && round.ownerUid && currentUser.uid === round.ownerUid);
   return `
     <div class="row" style="justify-content:flex-end;gap:8px;margin-bottom:10px;">
-      <button class="secondary" id="editScheduleBtn">Edit</button>
-      ${!round.deleted ? `<button id="deleteRoundBtn" style="background:var(--danger);border-color:var(--danger);">Delete round</button>` : ""}
+      ${isOwner ? `<button class="secondary" id="editScheduleBtn">Edit</button>` : ""}
+      ${isOwner && !round.deleted ? `<button id="deleteRoundBtn" style="background:var(--danger);border-color:var(--danger);">Delete round</button>` : ""}
     </div>
 
     <details class="nr-panel" id="panelViewRoundDetails" open>
@@ -4008,6 +4086,66 @@ function soloWhoamiKey(roundId){ return `pk_golf_whoami_${roundId}`; }
 function getSoloPlayerId(){ return localStorage.getItem(soloWhoamiKey(scorerData.round.id)); }
 function setSoloPlayerId(pid){ localStorage.setItem(soloWhoamiKey(scorerData.round.id), pid); }
 
+// A "shared" (marker) round still defaults to one device scoring everyone - but a signed-in
+// visitor who claims their own player (see claimPlayer) can flip this device, and only this
+// device, over to the normal solo entry screen for just themselves. Device-local, like the
+// whoami pick above, so it never changes what the round itself (or anyone else's device) does.
+function selfScoreOverrideKey(roundId){ return `pk_golf_selfscore_${roundId}`; }
+function getSelfScoreOverride(roundId){ return localStorage.getItem(selfScoreOverrideKey(roundId)) === "1"; }
+function setSelfScoreOverride(roundId, on){ localStorage.setItem(selfScoreOverrideKey(roundId), on ? "1" : "0"); }
+
+function myClaimedPlayer(){
+  if (!currentUser || !scorerData || !scorerData.players) return null;
+  return scorerData.players.find(p => p.claimedByUid === currentUser.uid) || null;
+}
+
+// True whenever THIS device should show the one-player solo entry screen: either the round
+// itself is individual-mode, or it's a shared/marker round where this signed-in device claimed
+// a player and switched its own toggle to "Just me".
+function isSoloView(){
+  if (!scorerData || !scorerData.round) return false;
+  if (scorerData.round.scoringMode === "individual") return true;
+  if (scorerData.round.scoringMode !== "shared") return false;
+  return !!(myClaimedPlayer() && getSelfScoreOverride(scorerData.round.id));
+}
+
+async function claimPlayer(roundId, playerId){
+  if (!currentUser) return;
+  const name = (currentGolferProfile && currentGolferProfile.name) || currentUser.displayName || currentUser.email || "Me";
+  await updateDoc(doc(db, "golf_rounds", roundId, "players", playerId), { claimedByUid: currentUser.uid, claimedByName: name });
+  const p = scorerData.players.find(x => x.id === playerId);
+  if (p){ p.claimedByUid = currentUser.uid; p.claimedByName = name; }
+}
+
+// Shown only on a shared/marker round, to a signed-in visitor. Claiming writes claimedByUid
+// onto that player's own doc (visible to everyone, so two accounts can't silently claim the
+// same slot); the "Just me"/"Whole group" toggle itself is the device-local override above, not
+// a change to the round's own scoringMode - the rest of the fourball keeps using the marker flow.
+function buildSelfScoreBannerHtml(round, players){
+  if (round.scoringMode !== "shared" || !currentUser) return "";
+  const mine = players.find(p => p.claimedByUid === currentUser.uid);
+  if (!mine){
+    const unclaimed = players.filter(p => !p.claimedByUid);
+    if (!unclaimed.length) return "";
+    return `
+      <div class="card" style="border-color:var(--gold);margin-bottom:10px;">
+        <strong style="font-size:.88rem;">Playing in this fourball?</strong>
+        <p class="muted" style="font-size:.78rem;margin:4px 0 8px;">Tap your name to track your own scorecard, separately from the marker.</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap;">
+          ${unclaimed.map(p => `<button type="button" class="secondary claim-player-btn" data-player="${p.id}" style="font-size:.82rem;padding:6px 12px;">${escapeHtml(p.name)}</button>`).join("")}
+        </div>
+      </div>`;
+  }
+  const isOverride = getSelfScoreOverride(round.id);
+  const pill = (mode, label, active) => `<button type="button" class="self-score-toggle" data-mode="${mode}" style="font-size:.8rem;padding:5px 12px;border-radius:14px;border:1px solid ${active?"var(--brand-dark)":"var(--line)"};background:${active?"var(--brand-dark)":"#fff"};color:${active?"#fff":"var(--ink)"};">${label}</button>`;
+  return `
+    <div class="row" style="gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+      <span class="muted" style="font-size:.78rem;">Scoring for:</span>
+      ${pill("group", "Whole group", !isOverride)}
+      ${pill("me", `Just me (${escapeHtml(mine.name)})`, isOverride)}
+    </div>`;
+}
+
 function haversineMeters(a, b){
   const R = 6371000, toRad = d => d * Math.PI / 180;
   const dLat = toRad(b[0] - a[0]), dLng = toRad(b[1] - a[1]);
@@ -4428,9 +4566,9 @@ function renderEntry(){
   const finished = scorerData.round.status === "finished";
   // Solo mode shows its own bigger "Hole · Par · S.I." line inside the card itself
   // (renderSoloEntry's .solo-hole-focus), so the compact nav row stays arrows-only here.
-  holeLabel.textContent = scorerData.round.scoringMode === "individual" ? "" : `Hole ${scorerHole} · Par ${hole.par} · SI ${hole.strokeIndex}`;
+  holeLabel.textContent = isSoloView() ? "" : `Hole ${scorerHole} · Par ${hole.par} · SI ${hole.strokeIndex}`;
 
-  if (scorerData.round.scoringMode === "individual"){
+  if (isSoloView()){
     renderSoloEntry(card, hole, finished);
     return;
   }
@@ -4833,15 +4971,20 @@ async function renderSpectator(code){
 let competitionUnsubs = [];
 let competitionEditMode = false;
 
-function buildCompetitionControlsHtml(comp){
+// isOwner gates every mutating control here - edit, delete and restore are all organiser-only.
+// This is a UI-level guard (today's Firestore rules for golf_competitions/golf_rounds are still
+// open to any write), so it stops accidental clicks by whoever has a link, not a determined
+// attacker hitting Firestore directly - real enforcement needs matching security rules too.
+function buildCompetitionControlsHtml(comp, isOwner){
   if (comp.deleted){
     return `
       <div class="card" style="border-color:var(--danger);background:var(--gold-dim);text-align:center;">
         <strong>This competition has been deleted</strong>
         <p class="muted" style="margin:4px 0 10px;">It's hidden from your competitions list but hasn't been erased.</p>
-        <button id="restoreCompetitionBtn">Restore competition</button>
+        ${isOwner ? `<button id="restoreCompetitionBtn">Restore competition</button>` : ""}
       </div>`;
   }
+  if (!isOwner) return "";
   return `
     <div class="row" style="justify-content:flex-end;gap:8px;margin-bottom:10px;">
       <button class="secondary" id="editCompetitionBtn">Edit</button>
@@ -4941,21 +5084,28 @@ async function renderCompetition(competitionId){
   const bundles = await Promise.all(fourballRounds.map(r => loadRoundBundle(r.id)));
   competitionBundlesForLinks = bundles;
 
+  // Competitions created before ownerUid was added to golf_competitions fall back to Fourball
+  // 1's own ownerUid (every fourball got the creator's uid from the start) so existing
+  // competitions don't suddenly lose their Edit/Delete controls for their real organiser.
+  const effectiveOwnerUid = comp.ownerUid || (bundles[0] && bundles[0].round.ownerUid) || null;
+  const isOwner = !!(currentUser && effectiveOwnerUid && currentUser.uid === effectiveOwnerUid);
+
   function renderControls(){
     const el = document.getElementById("competitionControls");
     if (!el) return;
-    el.innerHTML = competitionEditMode ? buildCompetitionEditHtml(comp, mode) : buildCompetitionControlsHtml(comp);
+    el.innerHTML = competitionEditMode ? buildCompetitionEditHtml(comp, mode) : buildCompetitionControlsHtml(comp, isOwner);
     if (competitionEditMode){
       document.getElementById("saveCompetitionBtn").onclick = () => saveCompetitionEdit(comp, mode, bundles);
       document.getElementById("cancelCompetitionEditBtn").onclick = () => { competitionEditMode = false; renderControls(); };
       if (mode === "piekfyn") wireTeamColorPreview("editCompTeamAColor", "editCompTeamBColor");
     } else if (comp.deleted){
-      document.getElementById("restoreCompetitionBtn").onclick = async () => {
+      const restoreBtn = document.getElementById("restoreCompetitionBtn");
+      if (restoreBtn) restoreBtn.onclick = async () => {
         await restoreCompetition(comp.id);
         comp.deleted = false;
         renderControls();
       };
-    } else {
+    } else if (isOwner){
       document.getElementById("editCompetitionBtn").onclick = () => { competitionEditMode = true; renderControls(); };
       document.getElementById("deleteCompetitionBtn").onclick = async () => {
         if (!confirm("Delete this competition? Every fourball in it will be hidden too, but nothing is erased — you can restore it all later.")) return;
