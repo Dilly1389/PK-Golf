@@ -2275,6 +2275,9 @@ function renderNewRound(){
     </div>
 
     <div class="nr-content">
+    <div class="row" style="justify-content:flex-end;margin-bottom:6px;">
+      <button type="button" class="ghost" id="howItWorksBtn" style="font-size:.8rem;padding:4px 10px;">How it works</button>
+    </div>
     <div class="card">
       <details class="nr-panel" id="panelRoundDetails" open>
         <summary>
@@ -2339,15 +2342,6 @@ function renderNewRound(){
         </div>
       </details>
 
-      <details class="nr-panel" id="panelPlayers">
-        <summary>
-          <span class="ic">&#128101;</span>
-          <div class="txt"><div class="label">Players &amp; handicaps</div><div class="val" id="summaryPlayers">&nbsp;</div></div>
-          <span class="chev">&rsaquo;</span>
-        </summary>
-        <div class="nr-panel-body"><div id="playersBox"></div></div>
-      </details>
-
       <details class="nr-panel" id="panelFormat">
         <summary>
           <span class="ic">&#127919;</span>
@@ -2355,6 +2349,15 @@ function renderNewRound(){
           <span class="chev">&rsaquo;</span>
         </summary>
         <div class="nr-panel-body"><div id="modesBox"></div></div>
+      </details>
+
+      <details class="nr-panel" id="panelPlayers">
+        <summary>
+          <span class="ic">&#128101;</span>
+          <div class="txt"><div class="label">Players &amp; handicaps</div><div class="val" id="summaryPlayers">&nbsp;</div></div>
+          <span class="chev">&rsaquo;</span>
+        </summary>
+        <div class="nr-panel-body"><div id="playersBox"></div></div>
       </details>
 
       <details class="nr-panel" id="panelScoringMode">
@@ -2818,6 +2821,7 @@ function renderNewRound(){
   buildHolesTable();
 
   document.getElementById("createBtn").onclick = createRound;
+  document.getElementById("howItWorksBtn").onclick = openHowItWorksModal;
 
   // Summary-row text for the collapsed panels — purely cosmetic, reads whatever's
   // already selected rather than tracking its own state.
@@ -6371,6 +6375,39 @@ function openScorecard(playerId){
 function closeScorecard(){
   const overlay = document.getElementById("scorecardOverlay");
   if (overlay) overlay.remove();
+}
+
+// Short explainer on the New Round screen - reuses the scorecard modal's styling so it doesn't
+// need its own CSS, closed the same way (closeScorecard just removes #scorecardOverlay by id).
+function openHowItWorksModal(){
+  const html = `
+    <div class="scorecard-overlay" id="scorecardOverlay">
+      <div class="scorecard-panel" style="max-width:520px;">
+        <button class="scorecard-close" id="scorecardCloseBtn">&times;</button>
+        <h2 style="margin:0 0 10px;color:var(--brand-dark);">How it works</h2>
+        <p style="margin:0 0 6px;font-weight:700;">Setting this up</p>
+        <ol style="margin:0 0 14px;padding-left:20px;font-size:.88rem;line-height:1.5;">
+          <li><strong>Round details</strong> — name, date, starting hole, and whether this is a single round or a multi-fourball tournament.</li>
+          <li><strong>Scoring format</strong> — pick the game mode first, since it decides how many players each fourball needs and whether teams apply.</li>
+          <li><strong>Players &amp; handicaps</strong> — names, handicaps, and teams if the format needs them.</li>
+          <li><strong>Scoring mode</strong> — one device scores everyone ("marker"), or everyone scores their own round on their own phone.</li>
+          <li><strong>Holes</strong> — par and stroke index for the course.</li>
+        </ol>
+        <p style="margin:0 0 6px;font-weight:700;">Once it's created</p>
+        <ul style="margin:0;padding-left:20px;font-size:.88rem;line-height:1.5;">
+          <li>Each fourball gets its own scoring link to enter scores — you share these around to whoever's playing.</li>
+          <li>A signed-in player who opens a marker-scored round can tap their own name to also track their personal scorecard, without taking over the whole group.</li>
+          <li>For a tournament, there's one spectator link for the whole event's combined leaderboard — no separate link needed per fourball.</li>
+          <li>Only you, as the organiser, can edit its details or delete it afterward.</li>
+        </ul>
+      </div>
+    </div>`;
+  const wrapper = document.createElement("div");
+  wrapper.innerHTML = html;
+  document.body.appendChild(wrapper.firstElementChild);
+  const overlay = document.getElementById("scorecardOverlay");
+  document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
 }
 
 function scrambleHoleMark(bundle, holeNumber){
