@@ -1850,13 +1850,16 @@ function wireAccountForm(renderCard){
 /* ============================================================
    SETUP VIEW — create a round
    ============================================================ */
-function refreshPairingOptions(){
-  const box = document.getElementById("pairingOptions");
+// `fb` picks which fourball's pairing box to (re)build — Fourball 1 uses the plain p{i}-*
+// field ids, every other fourball uses fb{fb}-p{i}-* (see playerFieldId in renderNewRound).
+function refreshPairingOptions(fb){
+  const box = document.getElementById(`pairingOptions-fb${fb}`);
   if (!box) return;
+  const idPrefix = fb === 1 ? "p" : `fb${fb}-p`;
   const positions = [1,2,3,4].map(i => ({
     pos: i,
-    name: document.getElementById(`p${i}-name`).value.trim() || `Player ${i}`,
-    team: document.getElementById(`p${i}-team`).value
+    name: document.getElementById(`${idPrefix}${i}-name`).value.trim() || `Player ${i}`,
+    team: document.getElementById(`${idPrefix}${i}-team`).value
   }));
   const teamA = positions.filter(p => p.team === "A");
   const teamB = positions.filter(p => p.team === "B");
@@ -1864,17 +1867,21 @@ function refreshPairingOptions(){
     box.innerHTML = `<p class="muted" style="font-size:.78rem;">Piekfyn needs exactly 2 players on Team A and 2 on Team B (set above).</p>`;
     return;
   }
+  // Preserve whichever pairing was already picked across re-renders (e.g. typing a name)
+  // rather than silently resetting back to the first option every keystroke.
+  const prevChecked = box.querySelector('input[type="radio"]:checked');
+  const keepSecond = !!(prevChecked && prevChecked.id === `pairing2-fb${fb}`);
   const [a1, a2] = teamA, [b1, b2] = teamB;
   const opt1 = [{a:a1.pos,b:b1.pos},{a:a2.pos,b:b2.pos}];
   const opt2 = [{a:a1.pos,b:b2.pos},{a:a2.pos,b:b1.pos}];
   box.innerHTML = `
     <div class="checkbox-row">
-      <input type="radio" name="pairingChoice" id="pairing1" value='${JSON.stringify(opt1)}' checked>
-      <label style="margin:0" for="pairing1">${escapeHtml(a1.name)} vs ${escapeHtml(b1.name)} &nbsp;·&nbsp; ${escapeHtml(a2.name)} vs ${escapeHtml(b2.name)}</label>
+      <input type="radio" name="pairingChoice-fb${fb}" id="pairing1-fb${fb}" value='${JSON.stringify(opt1)}' ${keepSecond ? "" : "checked"}>
+      <label style="margin:0" for="pairing1-fb${fb}">${escapeHtml(a1.name)} vs ${escapeHtml(b1.name)} &nbsp;·&nbsp; ${escapeHtml(a2.name)} vs ${escapeHtml(b2.name)}</label>
     </div>
     <div class="checkbox-row">
-      <input type="radio" name="pairingChoice" id="pairing2" value='${JSON.stringify(opt2)}'>
-      <label style="margin:0" for="pairing2">${escapeHtml(a1.name)} vs ${escapeHtml(b2.name)} &nbsp;·&nbsp; ${escapeHtml(a2.name)} vs ${escapeHtml(b1.name)}</label>
+      <input type="radio" name="pairingChoice-fb${fb}" id="pairing2-fb${fb}" value='${JSON.stringify(opt2)}' ${keepSecond ? "checked" : ""}>
+      <label style="margin:0" for="pairing2-fb${fb}">${escapeHtml(a1.name)} vs ${escapeHtml(b2.name)} &nbsp;·&nbsp; ${escapeHtml(a2.name)} vs ${escapeHtml(b1.name)}</label>
     </div>`;
 }
 
@@ -2586,8 +2593,7 @@ function renderNewRound(){
         <label class="row" style="gap:6px;"><input type="radio" name="teamColorStyle" value="gradient" checked> Jersey fade</label>
         <label class="row" style="gap:6px;"><input type="radio" name="teamColorStyle" value="flat"> Plain (solid color)</label>
       </div>
-      <label>Fourball 1 — individual match pairings</label>
-      <div id="pairingOptions"></div>
+      <p class="muted" id="piekfynPairingHint" style="font-size:.78rem;margin-top:6px;">Each fourball's individual match pairings can be picked in the Players &amp; handicaps panel above, next to that fourball's players.</p>
     </div>`;
   wireTeamColorPreview("teamAColor", "teamBColor");
 
@@ -2610,14 +2616,14 @@ function renderNewRound(){
     document.getElementById("scrambleDriveOptions").style.display = (isAlliance || isBetterball) ? "" : "none";
     document.getElementById("piekfynOptions").style.display = isPiekfyn ? "" : "none";
     document.getElementById("fourballCountHint").textContent = isPiekfyn
-      ? "More than 1 links the fourballs into one Piekfyn competition with a combined team score. Individual match pairings below are for Fourball 1; extra fourballs default to pairing by team position (adjust afterward from that fourball's Schedule tab if needed)."
+      ? "More than 1 links the fourballs into one Piekfyn competition with a combined team score. Each fourball gets its own pairing picker in the Players panel above (still adjustable afterward from that fourball's Schedule tab if needed)."
       : isMatchStyle
         ? "More than 1 runs several separate head-to-head groups side by side — each keeps its own result, players and scoring link, but they aren't combined into one ranking."
         : "More than 1 groups the fourballs into one competition with a combined leaderboard, plus its own scoring link for each fourball.";
-    if (isPiekfyn) refreshPairingOptions();
     document.querySelectorAll(".team-col").forEach(col => { col.style.display = isTeamMode ? "" : "none"; });
     // 3-way match play needs exactly 3 player slots per group instead of 4 -
-    // re-render whenever the mode changes (not just when the fourball count does).
+    // re-render whenever the mode changes (not just when the fourball count does). This also
+    // rebuilds each fourball's piekfyn-pairing-box (display + options) for the new mode.
     renderPlayersBox();
   }
   document.querySelectorAll('input[name="gameMode"]').forEach(radio => {
@@ -2688,7 +2694,11 @@ function renderNewRound(){
             </select>
           </div>
         </div>
-      </div>`).join("");
+      </div>`).join("") + `
+      <div class="piekfyn-pairing-box" data-fb="${fb}" style="display:none;margin:4px 0 8px;">
+        <label>${fourballCount > 1 ? `Fourball ${fb} — ` : ""}Individual match pairings</label>
+        <div id="pairingOptions-fb${fb}"></div>
+      </div>`;
 
     // Every fourball's fields stay in the DOM (just hidden) rather than only rendering the
     // one being viewed — Piekfyn's pairing picker and the fourball-switching wiring below
@@ -2716,15 +2726,28 @@ function renderNewRound(){
       showFourballView(currentFourballView);
     }
 
-    playerSlots.forEach(i => {
-      document.getElementById(`p${i}-name`).addEventListener("input", refreshPairingOptions);
-      const teamSel = document.getElementById(`p${i}-team`);
-      if (teamSel) teamSel.addEventListener("change", refreshPairingOptions);
-    });
+    for (let fb = 1; fb <= fourballCount; fb++){
+      playerSlots.forEach(i => {
+        document.getElementById(playerFieldId(fb,i,'name')).addEventListener("input", () => refreshPairingOptions(fb));
+        const teamSel = document.getElementById(playerFieldId(fb,i,'team'));
+        if (teamSel) teamSel.addEventListener("change", () => refreshPairingOptions(fb));
+      });
+    }
+    if (selectedMode === "piekfyn") refreshAllPairingOptions();
 
     document.querySelectorAll(".team-col").forEach(col => {
       col.style.display = (selectedMode === "matchplay" || selectedMode === "piekfyn" || selectedMode === "betterball") ? "" : "none";
     });
+    document.querySelectorAll(".piekfyn-pairing-box").forEach(box => {
+      box.style.display = selectedMode === "piekfyn" ? "" : "none";
+    });
+  }
+
+  // Called whenever the fourball count changes or players are re-rendered, so every
+  // fourball's pairing picker (not just Fourball 1's) reflects its own current teams.
+  function refreshAllPairingOptions(){
+    const fourballCount = parseInt(document.getElementById("fourballCount").value, 10) || 1;
+    for (let fb = 1; fb <= fourballCount; fb++) refreshPairingOptions(fb);
   }
   renderPlayersBox();
   document.getElementById("fourballCount").addEventListener("change", renderPlayersBox);
@@ -2881,6 +2904,7 @@ async function createRound(){
   const fourballCount = parseInt(document.getElementById("fourballCount").value, 10) || 1;
 
   let teamAName = null, teamBName = null, piekfynPairs = null, teamColorStyle = null, teamAColor = null, teamBColor = null;
+  let piekfynPairsByFourball = null;
   if (modes.includes("piekfyn")){
     const teamACount = [1,2,3,4].filter(i => document.getElementById(`p${i}-team`).value === "A").length;
     const teamBCount = [1,2,3,4].filter(i => document.getElementById(`p${i}-team`).value === "B").length;
@@ -2888,7 +2912,7 @@ async function createRound(){
       msg.textContent = "Piekfyn Kompetisie needs exactly 2 players on Team A and 2 on Team B.";
       return;
     }
-    const selectedRadio = document.querySelector('input[name="pairingChoice"]:checked');
+    const selectedRadio = document.querySelector('input[name="pairingChoice-fb1"]:checked');
     if (!selectedRadio){
       msg.textContent = "Couldn't read the pairing choice — check the Piekfyn options above.";
       return;
@@ -2899,6 +2923,7 @@ async function createRound(){
     teamAColor = document.getElementById("teamAColor").value;
     teamBColor = document.getElementById("teamBColor").value;
     piekfynPairs = JSON.parse(selectedRadio.value);
+    piekfynPairsByFourball = [piekfynPairs];
 
     for (let fb = 2; fb <= fourballCount; fb++){
       const aCount = [1,2,3,4].filter(i => document.getElementById(`fb${fb}-p${i}-team`).value === "A").length;
@@ -2907,6 +2932,10 @@ async function createRound(){
         msg.textContent = `Fourball ${fb} needs exactly 2 players on Team A and 2 on Team B.`;
         return;
       }
+      // Falls back to null (resolved to pairing-by-team-position in createCompetition) in the
+      // unlikely case that fourball's pairing box hasn't rendered its radios yet.
+      const fbRadio = document.querySelector(`input[name="pairingChoice-fb${fb}"]:checked`);
+      piekfynPairsByFourball.push(fbRadio ? JSON.parse(fbRadio.value) : null);
     }
   }
 
@@ -2941,7 +2970,7 @@ async function createRound(){
       const teeTimesByFourball = Array.from({length: fourballCount}, (_, idx) => readTeeTimeForFourball(idx + 1));
       await createCompetition({
         roundName, courseName, roundDate, teeBox, modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
-        teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, playersByFourball, teeTimesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
+        teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
       });
       return;
     }
@@ -2986,7 +3015,7 @@ function defaultPairsFor(players){
 async function createCompetition(cfg){
   const {
     roundName, courseName, roundDate, teeBox, modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
-    teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, playersByFourball, teeTimesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
+    teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
   } = cfg;
   const isPiekfyn = modes.includes("piekfyn");
 
@@ -3011,7 +3040,6 @@ async function createCompetition(cfg){
   });
 
   for (let fb = 1; fb <= fourballCount; fb++){
-    const isFirst = fb === 1;
     const spectatorCode = Math.random().toString(36).slice(2,8);
     const roundRef = await addDoc(collection(db, "golf_rounds"), {
       name: `${roundName} — Fourball ${fb}`, courseName, roundDate, teeTime: teeTimesByFourball[fb - 1] || "", teeBox,
@@ -3019,7 +3047,7 @@ async function createCompetition(cfg){
       teamAName: isPiekfyn ? teamAName : null, teamBName: isPiekfyn ? teamBName : null,
       teamColorStyle: isPiekfyn ? teamColorStyle : null,
       teamAColor: isPiekfyn ? teamAColor : null, teamBColor: isPiekfyn ? teamBColor : null,
-      piekfynPairs: isPiekfyn ? (isFirst ? piekfynPairs : defaultPairsFor(playersByFourball[fb - 1])) : null,
+      piekfynPairs: isPiekfyn ? ((piekfynPairsByFourball && piekfynPairsByFourball[fb - 1]) || defaultPairsFor(playersByFourball[fb - 1])) : null,
       spectatorCode, competitionId: compRef.id, fourballIndex: fb, ownerUid: currentUser ? currentUser.uid : null, creatorIsPlaying, scoringMode, markOthersEnabled,
       status: "active", deleted: false, startedAt: null, finishedAt: null, createdAt: serverTimestamp()
     });
