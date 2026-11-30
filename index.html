@@ -621,6 +621,18 @@ const GAME_MODES = [
   { key: "piekfyn",    label: "Piekfyn Kompetisie" },
 ];
 
+// One-line explanations for the "What do these mean?" help on the Scoring format panel.
+const GAME_MODE_HELP = {
+  stroke: "Total strokes over 18 holes. Net score adjusts for handicap. Lowest score wins.",
+  stableford: "Points per hole based on your score vs par, adjusted for handicap. Highest points wins.",
+  matchplay: "Two pairs go head-to-head hole by hole - whichever pair has the better net score on a hole wins it. Match is decided once it can't be caught.",
+  matchplay3: "Same idea as match play, but three individual players compete hole by hole instead of two pairs.",
+  betterball: "Each pair's score for a hole is the better of its two players' Stableford points that hole.",
+  alliance: "Each team's score for a hole counts the best handful of its four players' net scores - you pick how many count (e.g. best 2 of 4).",
+  bbb: "Points for three separate things each hole: first on the green, closest to the pin, and first in the hole - rewards more than just the lowest score.",
+  piekfyn: "Two teams of two pairs each. Every fourball plays 2 singles matches plus 1 pair-vs-pair match - 1 point each for a win, 0.5 for a halve, combined across every fourball in the competition.",
+};
+
 // Modes with a fixed player count other than the usual 4 (3-way match play needs
 // exactly 3 - a real Three-ball, not a 4th unused slot). Anything not listed
 // here uses the default of 4.
@@ -2580,7 +2592,10 @@ function renderNewRound(){
   });
 
   const modesBox = document.getElementById("modesBox");
-  modesBox.innerHTML = GAME_MODES.map((m,i) => `
+  modesBox.innerHTML = `
+    <div class="row" style="justify-content:flex-end;margin-bottom:6px;">
+      <button type="button" class="ghost" id="gameModesHelpBtn" style="font-size:.78rem;padding:3px 9px;">What do these mean?</button>
+    </div>` + GAME_MODES.map((m,i) => `
     <div class="checkbox-row">
       <input type="radio" name="gameMode" class="mode-cb" value="${m.key}" id="mode-${m.key}" ${i===0?"checked":""}>
       <label style="margin:0" for="mode-${m.key}">${m.label}</label>
@@ -2822,6 +2837,7 @@ function renderNewRound(){
 
   document.getElementById("createBtn").onclick = createRound;
   document.getElementById("howItWorksBtn").onclick = openHowItWorksModal;
+  document.getElementById("gameModesHelpBtn").onclick = openGameModesModal;
 
   // Summary-row text for the collapsed panels — purely cosmetic, reads whatever's
   // already selected rather than tracking its own state.
@@ -6387,10 +6403,11 @@ function openHowItWorksModal(){
         <h2 style="margin:0 0 10px;color:var(--brand-dark);">How it works</h2>
         <p style="margin:0 0 6px;font-weight:700;">Setting this up</p>
         <ol style="margin:0 0 14px;padding-left:20px;font-size:.88rem;line-height:1.5;">
+          <li><strong>Select a course</strong> — tap the red banner at the top to search by name or pick one found near you; par, stroke index and tee yardages fill in automatically where known.</li>
           <li><strong>Round details</strong> — name, date, starting hole, and whether this is a single round or a multi-fourball tournament.</li>
-          <li><strong>Scoring format</strong> — pick the game mode first, since it decides how many players each fourball needs and whether teams apply.</li>
+          <li><strong>Scoring format</strong> — pick the game mode first, since it decides how many players each fourball needs and whether teams apply. Tap "What do these mean?" on that panel for what each format actually scores.</li>
           <li><strong>Players &amp; handicaps</strong> — names, handicaps, and teams if the format needs them.</li>
-          <li><strong>Scoring mode</strong> — one device scores everyone ("marker"), or everyone scores their own round on their own phone.</li>
+          <li><strong>Scoring mode</strong> — "One device scores everyone" (a marker enters every player's score each hole), or "Everyone scores their own round" (each player opens the link on their own phone and picks their name once, optionally also marking the rest of the group as a backup). This is fixed once the round is created, but a signed-in player can still add a personal view on top of a marker-scored round afterward — see below.</li>
           <li><strong>Holes</strong> — par and stroke index for the course.</li>
         </ol>
         <p style="margin:0 0 6px;font-weight:700;">Once it's created</p>
@@ -6400,6 +6417,29 @@ function openHowItWorksModal(){
           <li>For a tournament, there's one spectator link for the whole event's combined leaderboard — no separate link needed per fourball.</li>
           <li>Only you, as the organiser, can edit its details or delete it afterward.</li>
         </ul>
+      </div>
+    </div>`;
+  const wrapper = document.createElement("div");
+  wrapper.innerHTML = html;
+  document.body.appendChild(wrapper.firstElementChild);
+  const overlay = document.getElementById("scorecardOverlay");
+  document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
+}
+
+// "What do these mean?" on the Scoring format panel - same reused modal styling as How it works.
+function openGameModesModal(){
+  const html = `
+    <div class="scorecard-overlay" id="scorecardOverlay">
+      <div class="scorecard-panel" style="max-width:520px;">
+        <button class="scorecard-close" id="scorecardCloseBtn">&times;</button>
+        <h2 style="margin:0 0 10px;color:var(--brand-dark);">Scoring formats</h2>
+        <dl style="margin:0;font-size:.88rem;line-height:1.5;">
+          ${GAME_MODES.map(m => `
+            <dt style="font-weight:700;margin-top:10px;">${m.label}</dt>
+            <dd style="margin:2px 0 0;">${GAME_MODE_HELP[m.key]}</dd>
+          `).join("")}
+        </dl>
       </div>
     </div>`;
   const wrapper = document.createElement("div");
