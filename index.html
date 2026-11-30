@@ -3279,7 +3279,7 @@ async function renderScorer(roundId){
     ${renderScoringDrawer(`<button type="button" id="drawerScheduleLink" class="drawer-link">${svgIcon("clock")} Round settings</button>`, !needsStart && !finished)}
     <div class="tab-bar">
       <button class="tab-btn active" id="tabScoreBtn">Score</button>
-      ${isSolo && scorerData.round.markOthersEnabled ? `<button class="tab-btn" id="tabMarkOthersBtn">Mark others</button>` : ""}
+      ${canMarkOthers() ? `<button class="tab-btn" id="tabMarkOthersBtn">Mark others</button>` : ""}
       <button class="tab-btn" id="tabBoardsBtn" aria-label="Leaderboards" style="font-size:1.3rem;">${svgIcon("trophy")}</button>
     </div>
     <div class="content">
@@ -3316,7 +3316,7 @@ async function renderScorer(roundId){
       <div id="entryCard"></div>`)}
     </div>
 
-    ${isSolo && scorerData.round.markOthersEnabled ? `<div id="markOthersTab" style="display:none;"></div>` : ""}
+    ${canMarkOthers() ? `<div id="markOthersTab" style="display:none;"></div>` : ""}
 
     <div id="boardsTab" style="display:none;">
       <h2>Leaderboards</h2>
@@ -3450,7 +3450,7 @@ async function renderScoringOnly(roundId){
     ${renderScoringDrawer("", !needsStart && !finished)}
     <div class="tab-bar">
       <button class="tab-btn active" id="tabScoreBtn">Score</button>
-      ${isSolo && scorerData.round.markOthersEnabled ? `<button class="tab-btn" id="tabMarkOthersBtn">Mark others</button>` : ""}
+      ${canMarkOthers() ? `<button class="tab-btn" id="tabMarkOthersBtn">Mark others</button>` : ""}
       <button class="tab-btn" id="tabBoardsBtn" aria-label="Leaderboards" style="font-size:1.3rem;">${svgIcon("trophy")}</button>
     </div>
     <div class="content">
@@ -3490,7 +3490,7 @@ async function renderScoringOnly(roundId){
       <div id="entryCard"></div>`)}
     </div>
 
-    ${isSolo && scorerData.round.markOthersEnabled ? `<div id="markOthersTab" style="display:none;"></div>` : ""}
+    ${canMarkOthers() ? `<div id="markOthersTab" style="display:none;"></div>` : ""}
 
     <div id="boardsTab" style="display:none;">
       <h2>Leaderboards</h2>
@@ -4107,6 +4107,17 @@ function isSoloView(){
   if (scorerData.round.scoringMode === "individual") return true;
   if (scorerData.round.scoringMode !== "shared") return false;
   return !!(myClaimedPlayer() && getSelfScoreOverride(scorerData.round.id));
+}
+
+// Whether the solo view currently showing also gets the "Mark others" tab (enter scores for
+// teammates without leaving your own screen). For a genuinely individual-mode round this is
+// whatever the organiser picked at setup; for a claimed player on a shared/marker round it's
+// always available - there's no separate "I'll also mark others" setup step for a shared round,
+// since the whole point of claiming is to add a personal view on top of the existing marker flow.
+function canMarkOthers(){
+  if (!isSoloView()) return false;
+  if (scorerData.round.scoringMode === "individual") return !!scorerData.round.markOthersEnabled;
+  return true;
 }
 
 async function claimPlayer(roundId, playerId){
