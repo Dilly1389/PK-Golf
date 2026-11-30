@@ -3991,14 +3991,18 @@ async function saveSchedule(){
   }
 }
 
-async function deleteRound(roundId){
-  if (!confirm("Delete this round? It'll be hidden from your rounds list, but can be restored later.")) return;
-  try{
-    await updateDoc(doc(db, "golf_rounds", roundId), { deleted: true, deletedAt: serverTimestamp() });
-    location.hash = "";
-  } catch(err){
-    alert("Couldn't delete round: " + err.message);
-  }
+function deleteRound(roundId){
+  const isCurrent = scorerData && scorerData.round && scorerData.round.id === roundId;
+  const started = isCurrent && (scorerData.scores.length > 0 || !!scorerData.round.startedAt);
+  const name = isCurrent ? scorerData.round.name : "this round";
+  openDeleteConfirmModal(name, started, async () => {
+    try{
+      await updateDoc(doc(db, "golf_rounds", roundId), { deleted: true, deletedAt: serverTimestamp() });
+      location.hash = "";
+    } catch(err){
+      alert("Couldn't delete round: " + err.message);
+    }
+  });
 }
 
 async function restoreRound(roundId){
@@ -5132,10 +5136,12 @@ async function renderCompetition(competitionId){
       };
     } else if (isOwner){
       document.getElementById("editCompetitionBtn").onclick = () => { competitionEditMode = true; renderControls(); };
-      document.getElementById("deleteCompetitionBtn").onclick = async () => {
-        if (!confirm("Delete this competition? Every fourball in it will be hidden too, but nothing is erased — you can restore it all later.")) return;
-        await deleteCompetition(comp.id);
-        location.hash = "";
+      document.getElementById("deleteCompetitionBtn").onclick = () => {
+        const started = bundles.some(b => b.scores.length > 0 || !!b.round.startedAt);
+        openDeleteConfirmModal(comp.name, started, async () => {
+          await deleteCompetition(comp.id);
+          location.hash = "";
+        });
       };
     }
   }
@@ -6414,8 +6420,8 @@ function openHowItWorksModal(){
         <ul style="margin:0;padding-left:20px;font-size:.88rem;line-height:1.5;">
           <li>Each fourball gets its own scoring link to enter scores — you share these around to whoever's playing.</li>
           <li>A signed-in player who opens a marker-scored round can tap their own name to also track their personal scorecard, without taking over the whole group.</li>
-          <li>For a tournament, there's one spectator link for the whole event's combined leaderboard — no separate link needed per fourball.</li>
-          <li>Only you, as the organiser, can edit its details or delete it afterward.</li>
+          <li>For a tournament, there's one spectator link for the whole event's combined leaderboard.</li>
+          <li>Only the organiser can edit details or delete the tournament.</li>
         </ul>
       </div>
     </div>`;
@@ -6448,6 +6454,42 @@ function openGameModesModal(){
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
+}
+
+// Used by both "Delete round" and "Delete competition". Before any scoring has started it's a
+// one-click confirm - nothing of real value exists yet. Once a score exists anywhere in it,
+// confirming requires typing its exact name instead: a single click is too easy to do by
+// accident on something that already has real match data in it, and unlike a native confirm()
+// dialog this doesn't block the rest of the page while it's open.
+function openDeleteConfirmModal(name, started, onConfirm){
+  const html = `
+    <div class="scorecard-overlay" id="scorecardOverlay">
+      <div class="scorecard-panel" style="max-width:420px;">
+        <button class="scorecard-close" id="scorecardCloseBtn">&times;</button>
+        <h2 style="margin:0 0 10px;color:var(--brand-dark);">Delete "${escapeHtml(name)}"?</h2>
+        <p style="font-size:.88rem;line-height:1.5;margin:0 0 ${started ? 10 : 16}px;">
+          It'll be hidden and can be restored later — nothing is erased.${started ? " Scoring has already started on this, so to confirm, type its name below." : ""}
+        </p>
+        ${started ? `<input type="text" id="deleteConfirmInput" placeholder="Type the name above to confirm" style="width:100%;margin-bottom:12px;">` : ""}
+        <div class="row" style="gap:8px;justify-content:flex-end;">
+          <button type="button" class="secondary" id="deleteCancelBtn">Cancel</button>
+          <button type="button" id="deleteConfirmBtn" style="background:var(--danger);border-color:var(--danger);" ${started ? "disabled" : ""}>Delete</button>
+        </div>
+      </div>
+    </div>`;
+  const wrapper = document.createElement("div");
+  wrapper.innerHTML = html;
+  document.body.appendChild(wrapper.firstElementChild);
+  document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
+  document.getElementById("deleteCancelBtn").onclick = closeScorecard;
+  const overlay = document.getElementById("scorecardOverlay");
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
+  const confirmBtn = document.getElementById("deleteConfirmBtn");
+  if (started){
+    const input = document.getElementById("deleteConfirmInput");
+    input.addEventListener("input", () => { confirmBtn.disabled = input.value.trim() !== name; });
+  }
+  confirmBtn.onclick = () => { closeScorecard(); onConfirm(); };
 }
 
 function scrambleHoleMark(bundle, holeNumber){
