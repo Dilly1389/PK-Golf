@@ -6388,15 +6388,35 @@ function openScorecard(playerId){
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
+  pushScorecardHistoryState();
 
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
 }
 
+// Every scorecard-style modal (this one and the others below it) pushes a throwaway history
+// entry when it opens, purely so the phone's own back button/gesture closes the modal instead
+// of leaving the page - popping that entry fires popstate without changing location.hash, so
+// the app's own hashchange-based router never sees it and doesn't navigate anywhere.
+let scorecardHistoryPushed = false;
+function pushScorecardHistoryState(){
+  scorecardHistoryPushed = true;
+  history.pushState({ pkScorecardModal: true }, "", location.hash);
+}
+window.addEventListener("popstate", () => {
+  scorecardHistoryPushed = false;
+  const overlay = document.getElementById("scorecardOverlay");
+  if (overlay) overlay.remove();
+});
+
 function closeScorecard(){
   const overlay = document.getElementById("scorecardOverlay");
   if (overlay) overlay.remove();
+  if (scorecardHistoryPushed){
+    scorecardHistoryPushed = false;
+    history.back();
+  }
 }
 
 // Short explainer on the New Round screen - reuses the scorecard modal's styling so it doesn't
@@ -6423,17 +6443,14 @@ function openHowItWorksModal(){
           <li>For a tournament, there's one spectator link for the whole event's combined leaderboard.</li>
           <li>Only the organiser can edit details or delete the tournament.</li>
         </ul>
-        <div class="row" style="justify-content:flex-start;margin-top:16px;">
-          <button type="button" class="secondary" id="howItWorksBackBtn">&larr; Back</button>
-        </div>
       </div>
     </div>`;
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
+  pushScorecardHistoryState();
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
-  document.getElementById("howItWorksBackBtn").onclick = closeScorecard;
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
 }
 
@@ -6455,6 +6472,7 @@ function openGameModesModal(){
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
+  pushScorecardHistoryState();
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
@@ -6484,6 +6502,7 @@ function openDeleteConfirmModal(name, started, onConfirm){
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
+  pushScorecardHistoryState();
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
   document.getElementById("deleteCancelBtn").onclick = closeScorecard;
   const overlay = document.getElementById("scorecardOverlay");
@@ -6640,6 +6659,7 @@ function openTeamScorecard(){
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
+  pushScorecardHistoryState();
 
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
@@ -6767,6 +6787,7 @@ function openBetterballScorecard(){
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
+  pushScorecardHistoryState();
 
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
@@ -6893,6 +6914,7 @@ function openMatchScorecard(bundle, matchKey){
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
+  pushScorecardHistoryState();
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
@@ -6964,6 +6986,7 @@ function openBestTeamScorecard(bundle, team){
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
+  pushScorecardHistoryState();
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
