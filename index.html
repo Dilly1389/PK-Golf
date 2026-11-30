@@ -6423,6 +6423,9 @@ function openHowItWorksModal(){
           <li>For a tournament, there's one spectator link for the whole event's combined leaderboard.</li>
           <li>Only the organiser can edit details or delete the tournament.</li>
         </ul>
+        <div class="row" style="justify-content:flex-start;margin-top:16px;">
+          <button type="button" class="secondary" id="howItWorksBackBtn">&larr; Back</button>
+        </div>
       </div>
     </div>`;
   const wrapper = document.createElement("div");
@@ -6430,6 +6433,7 @@ function openHowItWorksModal(){
   document.body.appendChild(wrapper.firstElementChild);
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
+  document.getElementById("howItWorksBackBtn").onclick = closeScorecard;
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
 }
 
