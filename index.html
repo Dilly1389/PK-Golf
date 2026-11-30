@@ -3268,7 +3268,6 @@ async function renderScorer(roundId){
   piekfynActiveTab = "fourballs";
   rememberRound(scorerData.round, "score");
 
-  const spectatorUrl = location.origin + location.pathname + `#/spectate/${scorerData.round.spectatorCode}`;
   const finished = scorerData.round.status === "finished";
   const needsStart = !finished && !scorerData.round.startedAt && scorerData.scores.length === 0;
   const isSolo = isSoloView();
@@ -3362,7 +3361,7 @@ async function renderScorer(roundId){
     };
   });
 
-  renderScheduleTab(spectatorUrl);
+  renderScheduleTab();
   if (!needsStart){
     renderEntry();
     if (!finished) startElapsedTimer("elapsedTimer", scorerData.round.startedAt);
@@ -3394,28 +3393,26 @@ async function renderScorer(roundId){
 }
 
 /* ---------- Schedule tab: view mode + edit mode ---------- */
-function renderScheduleTab(spectatorUrl){
+function renderScheduleTab(){
   currentBundle = scorerData;
   const tab = document.getElementById("scheduleTab");
   // Schedule/Round settings is only reachable via the hamburger now, not a bottom tab, so it
   // needs its own explicit way back rather than relying on tapping a "Score" tab that's hidden
   // while this is showing.
   tab.innerHTML = `<button id="backToScoreBtn" class="secondary" type="button" style="margin-bottom:14px;">&larr; Back to scoring</button>`
-    + (scheduleEditMode ? buildScheduleEditHtml(scorerData) : buildScheduleViewHtml(scorerData, spectatorUrl));
+    + (scheduleEditMode ? buildScheduleEditHtml(scorerData) : buildScheduleViewHtml(scorerData));
   document.getElementById("backToScoreBtn").onclick = () => switchScorerTab("score");
 
   if (!scheduleEditMode){
-    const copyBtn = document.getElementById("copyBtn");
-    if (copyBtn) copyBtn.onclick = () => navigator.clipboard.writeText(spectatorUrl);
     const copyScoreBtn = document.getElementById("copyScoreLinkBtn");
     if (copyScoreBtn) copyScoreBtn.onclick = () => navigator.clipboard.writeText(copyScoreBtn.dataset.url);
     const editBtn = document.getElementById("editScheduleBtn");
-    if (editBtn) editBtn.onclick = () => { scheduleEditMode = true; renderScheduleTab(spectatorUrl); };
+    if (editBtn) editBtn.onclick = () => { scheduleEditMode = true; renderScheduleTab(); };
     const deleteBtn = document.getElementById("deleteRoundBtn");
     if (deleteBtn) deleteBtn.onclick = () => deleteRound(scorerData.round.id);
   } else {
-    document.getElementById("cancelEditBtn").onclick = () => { scheduleEditMode = false; renderScheduleTab(spectatorUrl); };
-    document.getElementById("saveScheduleBtn").onclick = () => saveSchedule(spectatorUrl);
+    document.getElementById("cancelEditBtn").onclick = () => { scheduleEditMode = false; renderScheduleTab(); };
+    document.getElementById("saveScheduleBtn").onclick = () => saveSchedule();
     if (scorerData.round.gameModes.includes("piekfyn")){
       document.querySelectorAll(".edit-p-name, .edit-p-team").forEach(el => {
         el.addEventListener(el.tagName === "SELECT" ? "change" : "input", refreshEditPairingOptions);
@@ -3439,7 +3436,6 @@ async function renderScoringOnly(roundId){
   piekfynActiveTab = "fourballs";
   rememberRound(scorerData.round, "play");
 
-  const spectatorUrl = location.origin + location.pathname + `#/spectate/${scorerData.round.spectatorCode}`;
   const finished = scorerData.round.status === "finished";
   const needsStart = !finished && !scorerData.round.startedAt && scorerData.scores.length === 0;
   const isSolo = isSoloView();
@@ -3466,11 +3462,6 @@ async function renderScoringOnly(roundId){
     ` : ""}
 
     <div id="scoreTab">
-      <div class="link-box">
-        <span class="muted">Spectator link:</span>
-        <input type="text" readonly value="${spectatorUrl}" onclick="this.select()">
-        <button class="ghost" id="copyBtn">Copy</button>
-      </div>
       ${finished ? "" : buildSelfScoreBannerHtml(scorerData.round, scorerData.players)}
       ${finished
         ? `<div class="card" style="text-align:center;border-color:var(--brand);"><strong>Round finished</strong><p class="muted" style="margin:4px 0 0;">Scores are locked. See the Leaderboards tab for final results.${finishedDurationText(scorerData.round)}</p></div>`
@@ -3509,8 +3500,6 @@ async function renderScoringOnly(roundId){
     if (prevHole) prevHole.onclick = () => { scorerHole = Math.max(1, scorerHole-1); renderEntry(); };
     if (nextHole) nextHole.onclick = () => { scorerHole = Math.min(18, scorerHole+1); renderEntry(); };
   }
-  const copyBtn = document.getElementById("copyBtn");
-  if (copyBtn) copyBtn.onclick = () => navigator.clipboard.writeText(spectatorUrl);
   const finishBtn = document.getElementById("finishBtn");
   if (finishBtn) finishBtn.onclick = () => { closeScoringDrawer(); finishRound(roundId); };
   const startRoundBtn = document.getElementById("startRoundBtn");
@@ -3573,7 +3562,7 @@ async function renderScoringOnly(roundId){
 // Edit/Delete here are organiser-only, same UI-level guard as the competition page's controls -
 // anyone who ends up on this round's own #/score/ link (not the #/play/ one meant for sharing)
 // can still see this Schedule tab, but only the round's owner gets the buttons that change it.
-function buildScheduleViewHtml(bundle, spectatorUrl){
+function buildScheduleViewHtml(bundle){
   const { round, holes, players } = bundle;
   const isOwner = !!(currentUser && round.ownerUid && currentUser.uid === round.ownerUid);
   return `
@@ -3603,7 +3592,7 @@ function buildScheduleViewHtml(bundle, spectatorUrl){
     <details class="nr-panel" id="panelViewLinks">
       <summary>
         <span class="ic">&#128279;</span>
-        <div class="txt"><div class="label">Links</div><div class="val">Scoring &amp; spectator</div></div>
+        <div class="txt"><div class="label">Links</div><div class="val">Scoring link</div></div>
         <span class="chev">&rsaquo;</span>
       </summary>
       <div class="nr-panel-body">
@@ -3611,11 +3600,6 @@ function buildScheduleViewHtml(bundle, spectatorUrl){
           <span class="muted">Scoring link (share this to score):</span>
           <input type="text" readonly value="${location.origin + location.pathname}#/play/${round.id}" onclick="this.select()">
           <button class="ghost" id="copyScoreLinkBtn" data-url="${location.origin + location.pathname}#/play/${round.id}">Copy</button>
-        </div>
-        <div class="link-box">
-          <span class="muted">Spectator link:</span>
-          <input type="text" readonly value="${spectatorUrl}" onclick="this.select()">
-          <button class="ghost" id="copyBtn">Copy</button>
         </div>
       </div>
     </details>
@@ -3908,7 +3892,7 @@ function buildScheduleEditHtml(bundle){
   `;
 }
 
-async function saveSchedule(spectatorUrl){
+async function saveSchedule(){
   const msg = document.getElementById("scheduleMsg");
   const courseName = document.getElementById("editCourseName").value.trim() || scorerData.round.courseName;
   const roundDate = document.getElementById("editRoundDate").value.trim();
@@ -4889,8 +4873,11 @@ async function loadSiblingBundles(round){
   renderBoards();   // sibling data just arrived — refresh once now, on top of the live updates above
 }
 
-// Lets a marshal/marker scoring a whole competition jump straight between fourballs
-// without backing out to the competition page each time.
+// Lets a marshal/marker scoring a whole competition check on another fourball without backing
+// out to the competition page each time. Picking your OWN fourball still opens its scoring
+// screen; picking any OTHER one always opens its read-only spectator scorecard, never that
+// fourball's own live scoring screen - checking on another group shouldn't be able to touch
+// their scores.
 function renderFourballSwitcher(roundId, routePrefix){
   const el = document.getElementById("fourballSwitcher");
   if (!el) return;
@@ -4901,7 +4888,14 @@ function renderFourballSwitcher(roundId, routePrefix){
     <select id="fourballSwitchSelect">
       ${all.map(b => `<option value="${b.round.id}" ${b.round.id===roundId?"selected":""}>Fourball ${b.round.fourballIndex||"?"} — ${b.players.map(p=>escapeHtml(p.name)).join(", ")}</option>`).join("")}
     </select>`;
-  document.getElementById("fourballSwitchSelect").onchange = (e) => { location.hash = `#/${routePrefix}/${e.target.value}`; };
+  document.getElementById("fourballSwitchSelect").onchange = (e) => {
+    const targetId = e.target.value;
+    if (targetId === roundId) return;
+    const target = all.find(b => b.round.id === targetId);
+    location.hash = (target && target.round.spectatorCode)
+      ? `#/spectate/${target.round.spectatorCode}`
+      : `#/${routePrefix}/${targetId}`;
+  };
 }
 
 function renderBoards(){
