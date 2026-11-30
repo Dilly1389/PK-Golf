@@ -2041,8 +2041,8 @@ function renderHome(){
     const card = document.getElementById("currentRoundsCard");
     if (!block || !card || !list.length) return;
     card.innerHTML = list.map(({r, route}) => `
-      <div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);">
-        <div class="current-round-item" data-round="${r.id}" data-route="${route}" role="button" tabindex="0" style="cursor:pointer;flex:1;">
+      <div class="row current-round-item" data-round="${r.id}" data-route="${route}" role="button" tabindex="0" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer;">
+        <div style="flex:1;">
           <strong>${escapeHtml(r.name)}</strong>
           <div class="muted" style="font-size:.78rem;">${escapeHtml(r.courseName) || ""}${r.roundDate ? " · " + escapeHtml(r.roundDate) : ""}</div>
         </div>
