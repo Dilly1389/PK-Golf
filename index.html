@@ -634,6 +634,13 @@ function teeBoxOptions(selected){
   return TEE_BOXES.map(t => `<option value="${t}" ${t === selected ? "selected" : ""}>${t}</option>`).join("");
 }
 
+// Shotgun starts put different fourballs on different holes - this picks which hole a
+// fourball's scoring screen opens on, so the marker doesn't have to manually arrow across
+// to hole 10 (say) before entering the first score.
+function startingHoleOptions(selected){
+  return Array.from({length:18},(_,i)=>i+1).map(n => `<option value="${n}" ${n === selected ? "selected" : ""}>Hole ${n}</option>`).join("");
+}
+
 // Every screen in this app builds its markup as an HTML string and assigns it via innerHTML -
 // so any user-controlled text (round/player/team/competition/course names, free-text date/tee
 // time fields) MUST go through this before being interpolated into one of those templates.
@@ -2266,6 +2273,10 @@ function renderNewRound(){
               <select id="teeBox">${teeBoxOptions("White")}</select>
             </div>
           </div>
+          <div style="max-width:160px;margin-top:8px;">
+            <label id="startingHoleLabel">Starting hole</label>
+            <select id="startingHole">${startingHoleOptions(1)}</select>
+          </div>
           <label style="margin-top:10px;">Are you playing?</label>
           <div class="row" style="gap:18px;margin-bottom:4px;">
             <label class="row" style="gap:6px;"><input type="radio" name="creatorRole" value="playing" checked> I'm playing</label>
@@ -2660,19 +2671,28 @@ function renderNewRound(){
 
     // Remember anything already typed, accumulating across every change — so a fourball's
     // details survive even if the count is shrunk past it and later grown back to it again.
-    playersBox.querySelectorAll("input.p-name, input.p-hcp, select.p-team, input.fb-tee-time").forEach(el => {
+    playersBox.querySelectorAll("input.p-name, input.p-hcp, select.p-team, input.fb-tee-time, select.fb-starting-hole").forEach(el => {
       if (el.value) playerFieldMemory[el.id] = el.value;
     });
 
     const teeTimeLabel = document.getElementById("teeTimeLabel");
     if (teeTimeLabel) teeTimeLabel.textContent = fourballCount > 1 ? "Fourball 1 tee time" : "Tee time";
+    const startingHoleLabel = document.getElementById("startingHoleLabel");
+    if (startingHoleLabel) startingHoleLabel.textContent = fourballCount > 1 ? "Fourball 1 starting hole" : "Starting hole";
 
-    // Fourball 1's tee time is the field up in Round details, above; every other fourball gets
-    // its own here, since tournaments commonly stagger tee-off times between groups.
+    // Fourball 1's tee time and starting hole are the fields up in Round details, above; every
+    // other fourball gets its own here, since tournaments commonly stagger tee-off times (and,
+    // on a shotgun start, starting holes) between groups.
     const teeTimeField = (fb) => fb === 1 ? "" : `
-      <div style="max-width:220px;margin-bottom:8px;">
-        <label>Fourball ${fb} tee time</label>
-        <input type="text" class="fb-tee-time" id="fb${fb}-teeTime" placeholder="e.g. 07:40">
+      <div class="row" style="gap:12px;margin-bottom:8px;">
+        <div style="max-width:220px;">
+          <label>Fourball ${fb} tee time</label>
+          <input type="text" class="fb-tee-time" id="fb${fb}-teeTime" placeholder="e.g. 07:40">
+        </div>
+        <div style="max-width:160px;">
+          <label>Fourball ${fb} starting hole</label>
+          <select class="fb-starting-hole" id="fb${fb}-startingHole">${startingHoleOptions(1)}</select>
+        </div>
       </div>`;
 
     const oneFourballHtml = (fb) => teeTimeField(fb) + playerSlots.map(i => `
@@ -2884,12 +2904,18 @@ function readTeeTimeForFourball(fb){
   return el ? el.value.trim() : "";
 }
 
+function readStartingHoleForFourball(fb){
+  const el = document.getElementById(fb === 1 ? "startingHole" : `fb${fb}-startingHole`);
+  return el ? (parseInt(el.value, 10) || 1) : 1;
+}
+
 async function createRound(){
   const msg = document.getElementById("createMsg");
   const roundName = document.getElementById("roundName").value.trim() || "Fourball";
   const courseName = document.getElementById("courseName").value.trim() || "Course";
   const roundDate = document.getElementById("roundDate").value.trim();
   const teeTime = document.getElementById("teeTime").value.trim();
+  const startingHole = readStartingHoleForFourball(1);
   const teeBox = document.getElementById("teeBox").value;
   const courseRatingVal = parseFloat(document.getElementById("courseRating").value);
   const slopeRatingVal = parseInt(document.getElementById("slopeRating").value, 10);
@@ -2968,9 +2994,10 @@ async function createRound(){
     if (fourballCount > 1){
       const playersByFourball = Array.from({length: fourballCount}, (_, idx) => readPlayersForFourball(idx + 1, playerCount));
       const teeTimesByFourball = Array.from({length: fourballCount}, (_, idx) => readTeeTimeForFourball(idx + 1));
+      const startingHolesByFourball = Array.from({length: fourballCount}, (_, idx) => readStartingHoleForFourball(idx + 1));
       await createCompetition({
         roundName, courseName, roundDate, teeBox, modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
-        teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
+        teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, startingHolesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
       });
       return;
     }
@@ -2978,7 +3005,7 @@ async function createRound(){
     const spectatorCode = Math.random().toString(36).slice(2,8);
 
     const roundRef = await addDoc(collection(db, "golf_rounds"), {
-      name: roundName, courseName, roundDate, teeTime, teeBox, gameModes: modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
+      name: roundName, courseName, roundDate, teeTime, startingHole, teeBox, gameModes: modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
       teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, spectatorCode, ownerUid: currentUser ? currentUser.uid : null, creatorIsPlaying, scoringMode, markOthersEnabled,
       status: "active", deleted: false, startedAt: null, finishedAt: null, createdAt: serverTimestamp()
     });
@@ -3015,7 +3042,7 @@ function defaultPairsFor(players){
 async function createCompetition(cfg){
   const {
     roundName, courseName, roundDate, teeBox, modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
-    teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
+    teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, startingHolesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
   } = cfg;
   const isPiekfyn = modes.includes("piekfyn");
 
@@ -3042,7 +3069,7 @@ async function createCompetition(cfg){
   for (let fb = 1; fb <= fourballCount; fb++){
     const spectatorCode = Math.random().toString(36).slice(2,8);
     const roundRef = await addDoc(collection(db, "golf_rounds"), {
-      name: `${roundName} — Fourball ${fb}`, courseName, roundDate, teeTime: teeTimesByFourball[fb - 1] || "", teeBox,
+      name: `${roundName} — Fourball ${fb}`, courseName, roundDate, teeTime: teeTimesByFourball[fb - 1] || "", startingHole: (startingHolesByFourball && startingHolesByFourball[fb - 1]) || 1, teeBox,
       gameModes: modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
       teamAName: isPiekfyn ? teamAName : null, teamBName: isPiekfyn ? teamBName : null,
       teamColorStyle: isPiekfyn ? teamColorStyle : null,
@@ -3201,6 +3228,9 @@ async function renderScorer(roundId){
   app.innerHTML = `<p class="muted">Loading…</p>`;
   scorerData = await loadRoundBundle(roundId);
   if (!scorerData.round){ app.innerHTML = `<p>Round not found.</p>`; return; }
+  // Nothing scored yet: open straight on the planned starting hole (shotgun starts put
+  // different fourballs on different holes) rather than always landing on hole 1.
+  if (scorerData.scores.length === 0) scorerHole = scorerData.round.startingHole || 1;
   scheduleEditMode = false;
   piekfynActiveTab = "fourballs";
   rememberRound(scorerData.round, "score");
@@ -3350,6 +3380,7 @@ async function renderScoringOnly(roundId){
   app.innerHTML = `<p class="muted">Loading…</p>`;
   scorerData = await loadRoundBundle(roundId);
   if (!scorerData.round){ app.innerHTML = `<p>Round not found.</p>`; return; }
+  if (scorerData.scores.length === 0) scorerHole = scorerData.round.startingHole || 1;
   scheduleEditMode = false;
   piekfynActiveTab = "fourballs";
   rememberRound(scorerData.round, "play");
@@ -3485,6 +3516,7 @@ function buildScheduleViewHtml(bundle, spectatorUrl){
           <div><span class="muted">Date</span><br><strong>${escapeHtml(round.roundDate) || "-"}${round.teeTime ? " · " + escapeHtml(round.teeTime) : ""}</strong></div>
           <div><span class="muted">Tee box</span><br><strong>${round.teeBox || "-"}</strong></div>
         </div>
+        ${round.startingHole && round.startingHole !== 1 ? `<div class="muted" style="margin-top:8px;font-size:.85rem;">Starting hole: <strong style="color:var(--ink);">${round.startingHole}</strong></div>` : ""}
         <div style="margin-top:10px;">${round.gameModes.map(m => `<span class="pill mode">${GAME_MODES.find(g=>g.key===m).label}</span>`).join("")}</div>
         ${round.gameModes.includes("piekfyn") ? `<div class="muted" style="margin-top:8px;font-size:.85rem;">Piekfyn teams: <strong style="color:var(--ink);">${escapeHtml(round.teamAName) || "Team A"}</strong> vs <strong style="color:var(--ink);">${escapeHtml(round.teamBName) || "Team B"}</strong></div>` : ""}
       </div>
@@ -3754,6 +3786,10 @@ function buildScheduleEditHtml(bundle){
           <select id="editTeeBox">${teeBoxOptions(round.teeBox || "White")}</select>
         </div>
       </div>
+      <div style="max-width:160px;margin-top:8px;">
+        <label>Starting hole</label>
+        <select id="editStartingHole">${startingHoleOptions(round.startingHole || 1)}</select>
+      </div>
       <label style="margin-top:14px;">Are you playing?</label>
       <div class="row" style="gap:18px;">
         <label class="row" style="gap:6px;"><input type="radio" name="editCreatorRole" value="playing" ${round.creatorIsPlaying !== false ? "checked" : ""}> I'm playing</label>
@@ -3800,6 +3836,7 @@ async function saveSchedule(spectatorUrl){
   const roundDate = document.getElementById("editRoundDate").value.trim();
   const teeTime = document.getElementById("editTeeTime").value.trim();
   const teeBox = document.getElementById("editTeeBox").value;
+  const startingHole = parseInt(document.getElementById("editStartingHole").value, 10) || 1;
   const creatorIsPlaying = (document.querySelector('input[name="editCreatorRole"]:checked') || {}).value !== "marking";
   const holes = scorerData.holes.map(h => ({
     holeNumber: h.holeNumber,
@@ -3815,7 +3852,7 @@ async function saveSchedule(spectatorUrl){
     team: (document.querySelector(`.edit-p-team[data-id="${p.id}"]`) || {}).value || p.team,
   }));
 
-  const updates = { courseName, roundDate, teeTime, teeBox, creatorIsPlaying };
+  const updates = { courseName, roundDate, teeTime, startingHole, teeBox, creatorIsPlaying };
   if (scorerData.round.gameModes.includes("alliance")){
     const allianceCountEl = document.getElementById("editAllianceCount");
     if (allianceCountEl) updates.allianceCount = parseInt(allianceCountEl.value, 10);
