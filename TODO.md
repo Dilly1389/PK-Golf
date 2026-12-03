@@ -2,12 +2,9 @@
 
 ## Scoring & setup
 
-- **"Everyone scores their own round" mode.** Right now one device enters scores for the whole group. Data model already supports concurrent multi-device writes with no conflicts (`scores/{playerId}_{hole}`, one doc per player per hole) and every scoring/leaderboard screen already live-syncs via `onSnapshot` — so the sync part is free. What's actually needed:
-  - A mode toggle on New Round ("One device scores everyone" vs "Everyone scores their own") — keep both, don't replace the current flow.
-  - A "Which player are you?" picker shown once per device on the scoring link, remembered via localStorage (no `uid` link on player docs today, so this is device-level, not account-level).
-  - Filter the Score tab's entry UI to just the selected player instead of the full multi-player grid; other players' progress still visible read-only via the existing Leaderboards tab.
-  - A QR code for the scoring link (e.g. an `api.qrserver.com` image, no new library) so a group can scan-to-join at the first tee instead of passing a URL around.
-  - Known limitation, not a blocker: identity is device-local, so clearing browser data or switching phones means re-picking your name; two people mistakenly picking the same player is last-write-wins per hole, same as today's single-scorer mode already behaves.
+- **"Everyone scores their own round" mode — shipped, not a TODO item**, kept here only as a note that the description below is stale. The mode toggle on New Round ("One device scores everyone" vs "Everyone scores their own") exists (`scoringMode`), with its own `markOthersEnabled` option. Still open from the original idea: no QR code for the scoring link yet.
+
+- **Solo (1-player) round.** Flagged 2026-12-03 — every round today needs at least 3-4 player slots (`MODE_PLAYER_COUNT`/`playerCountForMode`), even stroke/stableford for someone playing completely alone. Deferred on purpose for now. Would need its own minimum-player-count path (or a dedicated "Solo" mode) rather than forcing 3 placeholder "Player 2/3/4" slots nobody uses.
 
 - **Handicap system.** Golfer profiles (`golfers/{uid}`) have a `handicap` field, but it's just a manually-typed number on the Account page right now — no real handicap calculation/tracking. Design this properly later (how it's computed/updated, whether it pulls from round scores). Deferred on purpose (2026-10-26) to keep sign-up simple for now.
 
@@ -17,11 +14,7 @@
 
 ## Friends & notifications
 
-- **Friends list.** Prerequisite for push notifications below (nothing to notify without a linked person) and useful on its own (reusable player picker instead of retyping names every round).
-  - Search by exact email only, not an open user directory — keeps it consent-based (you need to already know their email to find them).
-  - Friend request → accept/decline flow (Firestore collection for pending/accepted).
-  - A Friends screen (search, pending requests, friends list) — likely off Account.
-  - New Round's player fields get a "pick from friends" option alongside typing a name, which links that player doc to the friend's real account instead of just a text string.
+- **Friends list — shipped, not a TODO item.** Email search, request/accept flow and the Friends screen (off Account) all exist. New Round's player fields got their "pick from friends" option on 2026-12-03, which links that player doc to the friend's real account (`golferUid`) instead of just a text string — and is what the scoring link's Player-mode-vs-Marker-mode split (same date) is built on: a `golferUid`-linked player auto-switches to their own scorecard on open, a plain-text guest stays on the marker flow with no self-claim option.
 
 - **Push notifications** (e.g. "you were added to a fourball"). Depends on the friends list existing first.
   - One-time setup: generate a VAPID key pair.

@@ -2711,6 +2711,45 @@ function renderNewRound(){
   function playerFieldId(fb, i, field){
     return (fb === 1 ? `p${i}` : `fb${fb}-p${i}`) + `-${field}`;
   }
+  // Which player slots get an actual PK Golf account (and so get Player mode on the scoring
+  // link, see isSoloView/buildSelfScoreBannerHtml) rather than only ever being scored by the
+  // marker. Loaded once here; re-renders the friend pickers in place once it resolves rather
+  // than rebuilding the whole box, which would wipe out anything already typed.
+  let myFriendsForSetup = [];
+  if (currentUser){
+    loadFriendData(currentUser.uid).then(data => {
+      myFriendsForSetup = data.friends;
+      document.querySelectorAll("select.p-friend").forEach(sel => {
+        const keep = sel.value;
+        sel.innerHTML = friendPickerOptionsHtml();
+        if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+      });
+    }).catch(err => console.error("loadFriendData failed", err));
+  }
+  function friendPickerOptionsHtml(){
+    return `<option value="">Guest (type a name)</option>`
+      + (currentUser ? `<option value="${currentUser.uid}">Me — ${escapeHtml((currentGolferProfile && currentGolferProfile.name) || currentUser.email || "my account")}</option>` : "")
+      + myFriendsForSetup.map(f => `<option value="${f.uid}">${escapeHtml(f.name)}</option>`).join("");
+  }
+  // A friend/"Me" pick writes golferUid onto that player (see readPlayersForFourball) and
+  // locks the name field to match, so it can't drift out of sync with who was actually picked;
+  // switching back to Guest unlocks it for free typing and drops the link.
+  function wireFriendPicker(fb, i){
+    const sel = document.getElementById(playerFieldId(fb,i,'friend'));
+    const nameInput = document.getElementById(playerFieldId(fb,i,'name'));
+    if (!sel || !nameInput) return;
+    sel.addEventListener("change", () => {
+      if (sel.value){
+        const label = sel.options[sel.selectedIndex].textContent.replace(/^Me — /, "");
+        nameInput.value = label;
+        nameInput.readOnly = true;
+      } else {
+        nameInput.value = "";
+        nameInput.readOnly = false;
+      }
+      refreshPairingOptions(fb);
+    });
+  }
   let playerFieldMemory = {};
   let currentFourballView = 1;
   function showFourballView(fb){
@@ -2735,7 +2774,7 @@ function renderNewRound(){
 
     // Remember anything already typed, accumulating across every change — so a fourball's
     // details survive even if the count is shrunk past it and later grown back to it again.
-    playersBox.querySelectorAll("input.p-name, input.p-hcp, select.p-team, input.fb-tee-time, select.fb-starting-hole").forEach(el => {
+    playersBox.querySelectorAll("input.p-name, input.p-hcp, select.p-team, select.p-friend, input.fb-tee-time, select.fb-starting-hole").forEach(el => {
       if (el.value) playerFieldMemory[el.id] = el.value;
     });
 
@@ -2762,7 +2801,8 @@ function renderNewRound(){
     const oneFourballHtml = (fb) => teeTimeField(fb) + playerSlots.map(i => `
       <div class="grid-2" style="margin-bottom:8px;">
         <div>
-          <label>Player ${i} name</label>
+          <label>Player ${i}</label>
+          <select class="p-friend" id="${playerFieldId(fb,i,'friend')}" style="margin-bottom:6px;">${friendPickerOptionsHtml()}</select>
           <input type="text" class="p-name" id="${playerFieldId(fb,i,'name')}" placeholder="Player ${i}">
         </div>
         <div class="row" style="gap:8px;">
@@ -2803,6 +2843,13 @@ function renderNewRound(){
       const el = document.getElementById(id);
       if (el) el.value = value;
     });
+    // A restored friend pick (e.g. after a fourball-count change) needs its name field
+    // locked again too, same as a fresh pick does in wireFriendPicker
+    playersBox.querySelectorAll("select.p-friend").forEach(sel => {
+      if (!sel.value) return;
+      const nameInput = document.getElementById(sel.id.replace(/-friend$/, "-name"));
+      if (nameInput) nameInput.readOnly = true;
+    });
 
     if (fourballCount > 1){
       document.getElementById("fbViewPrev").onclick = () => { if (currentFourballView > 1) showFourballView(currentFourballView - 1); };
@@ -2815,6 +2862,7 @@ function renderNewRound(){
         document.getElementById(playerFieldId(fb,i,'name')).addEventListener("input", () => refreshPairingOptions(fb));
         const teamSel = document.getElementById(playerFieldId(fb,i,'team'));
         if (teamSel) teamSel.addEventListener("change", () => refreshPairingOptions(fb));
+        wireFriendPicker(fb, i);
       });
     }
     if (selectedMode === "piekfyn") refreshAllPairingOptions();
@@ -2837,13 +2885,20 @@ function renderNewRound(){
   document.getElementById("fourballCount").addEventListener("change", renderPlayersBox);
 
   // Pre-fill Player 1 from the signed-in golfer's saved profile — still editable,
-  // just saves re-typing your own name and handicap every round.
+  // just saves re-typing your own name and handicap every round. Also defaults Player 1's
+  // friend picker to "Me", since the organiser is playing far more often than not - freely
+  // changeable back to Guest or another friend if that's wrong for this round.
   if (currentUser && currentGolferProfile){
     const p1Name = document.getElementById("p1-name");
     const p1Hcp = document.getElementById("p1-hcp");
+    const p1Friend = document.getElementById("p1-friend");
     if (p1Name && !p1Name.value) p1Name.value = currentGolferProfile.name || "";
     if (p1Hcp && (!p1Hcp.value || p1Hcp.value === "0") && currentGolferProfile.handicap){
       p1Hcp.value = currentGolferProfile.handicap;
+    }
+    if (p1Friend && !p1Friend.value){
+      p1Friend.value = currentUser.uid;
+      if (p1Name) p1Name.readOnly = true;
     }
   }
 
@@ -2956,10 +3011,15 @@ function readPlayersForFourball(fb, playerCount){
   return slots.map(i => {
     const idPrefix = fb === 1 ? `p${i}` : `fb${fb}-p${i}`;
     const teamEl = document.getElementById(`${idPrefix}-team`);
+    const friendEl = document.getElementById(`${idPrefix}-friend`);
     return {
       name: document.getElementById(`${idPrefix}-name`).value.trim() || `Fourball ${fb} · Player ${i}`,
       playingHandicap: parseInt(document.getElementById(`${idPrefix}-hcp`).value || "0", 10),
       team: teamEl ? teamEl.value : null,
+      // Set only when the organiser picked a real account from the friend picker (see
+      // wireFriendPicker) - this is what gets this player Player mode on the scoring link
+      // instead of only ever being scored by the marker (see isSoloView/renderScorer).
+      golferUid: (friendEl && friendEl.value) ? friendEl.value : null,
       sortOrder: i
     };
   });
@@ -3036,6 +3096,9 @@ async function createRound(){
     name: document.getElementById(`p${i}-name`).value.trim() || `Player ${i}`,
     playingHandicap: parseInt(document.getElementById(`p${i}-hcp`).value || "0", 10),
     team: document.getElementById(`p${i}-team`).value,
+    // Set only when the organiser picked a real account from the friend picker - see the
+    // matching comment in readPlayersForFourball.
+    golferUid: (document.getElementById(`p${i}-friend`) || {}).value || null,
     sortOrder: i
   }));
 
@@ -3301,6 +3364,22 @@ async function renderScorer(roundId){
   app.innerHTML = `<p class="muted">Loading…</p>`;
   scorerData = await loadRoundBundle(roundId);
   if (!scorerData.round){ app.innerHTML = `<p>Round not found.</p>`; return; }
+
+  // Auto-claim: if this signed-in visitor's account is the one the organiser actually linked
+  // to a player at setup (golferUid, see readPlayersForFourball), claim that slot and switch
+  // straight to Player mode - no "tap your name" step needed, and nobody else gets offered a
+  // claim at all, since golferUid is the only thing that counts as "has an actual account"
+  // here. A guest player (no golferUid) stays on the marker flow no matter who opens the link.
+  if (currentUser && scorerData.round.scoringMode === "shared"){
+    const linked = scorerData.players.find(p => p.golferUid === currentUser.uid);
+    if (linked){
+      if (linked.claimedByUid !== currentUser.uid) await claimPlayer(roundId, linked.id);
+      // Only sets it the first time this device ever sees this round - an explicit later
+      // switch back to "Whole group" (e.g. to help mark everyone else) must stick.
+      if (localStorage.getItem(selfScoreOverrideKey(roundId)) === null) setSelfScoreOverride(roundId, true);
+    }
+  }
+
   // Nothing scored yet: open straight on the planned starting hole (shotgun starts put
   // different fourballs on different holes) rather than always landing on hole 1.
   if (scorerData.scores.length === 0) scorerHole = scorerData.round.startingHole || 1;
@@ -3472,6 +3551,16 @@ async function renderScoringOnly(roundId){
   app.innerHTML = `<p class="muted">Loading…</p>`;
   scorerData = await loadRoundBundle(roundId);
   if (!scorerData.round){ app.innerHTML = `<p>Round not found.</p>`; return; }
+
+  // Same auto-claim as renderScorer - see the comment there.
+  if (currentUser && scorerData.round.scoringMode === "shared"){
+    const linked = scorerData.players.find(p => p.golferUid === currentUser.uid);
+    if (linked){
+      if (linked.claimedByUid !== currentUser.uid) await claimPlayer(roundId, linked.id);
+      if (localStorage.getItem(selfScoreOverrideKey(roundId)) === null) setSelfScoreOverride(roundId, true);
+    }
+  }
+
   if (scorerData.scores.length === 0) scorerHole = scorerData.round.startingHole || 1;
   scheduleEditMode = false;
   currentScorerTab = "score";
@@ -4169,25 +4258,18 @@ async function claimPlayer(roundId, playerId){
   if (p){ p.claimedByUid = currentUser.uid; p.claimedByName = name; }
 }
 
-// Shown only on a shared/marker round, to a signed-in visitor. Claiming writes claimedByUid
-// onto that player's own doc (visible to everyone, so two accounts can't silently claim the
-// same slot); the "Just me"/"Whole group" toggle itself is the device-local override above, not
-// a change to the round's own scoringMode - the rest of the fourball keeps using the marker flow.
+// Shown only on a shared/marker round, and only to the one signed-in visitor whose account
+// the organiser actually linked to a player at setup (golferUid) - renderScorer's auto-claim
+// already wrote claimedByUid onto that player's doc before this ever renders, so by the time
+// this runs it's just reading that back. Nobody else gets a claim option at all: without a
+// golferUid link there's no "actual account" for this round to recognise, so that player (and
+// anyone else who opens the link) stays on the marker flow with no way to self-identify out
+// of it. The "Just me"/"Whole group" toggle itself is the device-local override above, not a
+// change to the round's own scoringMode - the rest of the fourball keeps using the marker flow.
 function buildSelfScoreBannerHtml(round, players){
   if (round.scoringMode !== "shared" || !currentUser) return "";
-  const mine = players.find(p => p.claimedByUid === currentUser.uid);
-  if (!mine){
-    const unclaimed = players.filter(p => !p.claimedByUid);
-    if (!unclaimed.length) return "";
-    return `
-      <div class="card" style="border-color:var(--gold);margin-bottom:10px;">
-        <strong style="font-size:.88rem;">Playing in this fourball?</strong>
-        <p class="muted" style="font-size:.78rem;margin:4px 0 8px;">Tap your name to track your own scorecard, separately from the marker.</p>
-        <div class="row" style="gap:6px;flex-wrap:wrap;">
-          ${unclaimed.map(p => `<button type="button" class="secondary claim-player-btn" data-player="${p.id}" style="font-size:.82rem;padding:6px 12px;">${escapeHtml(p.name)}</button>`).join("")}
-        </div>
-      </div>`;
-  }
+  const mine = players.find(p => p.golferUid === currentUser.uid && p.claimedByUid === currentUser.uid);
+  if (!mine) return "";
   const isOverride = getSelfScoreOverride(round.id);
   const pill = (mode, label, active) => `<button type="button" class="self-score-toggle" data-mode="${mode}" style="font-size:.8rem;padding:5px 12px;border-radius:14px;border:1px solid ${active?"var(--brand-dark)":"var(--line)"};background:${active?"var(--brand-dark)":"#fff"};color:${active?"#fff":"var(--ink)"};">${label}</button>`;
   return `
