@@ -282,7 +282,7 @@
   }
   .auth-switch-link{background:none;border:none;color:var(--brand-light);font-weight:700;cursor:pointer;font-family:inherit;font-size:inherit;padding:0;text-decoration:underline;}
   @keyframes pulse{0%{opacity:1}50%{opacity:.3}100%{opacity:1}}
-  .hole-nav{display:flex;align-items:center;gap:10px;margin:10px 0;}
+  .hole-nav{display:flex;align-items:center;justify-content:center;gap:10px;margin:10px 0;}
   .hole-nav button{padding:6px 10px;}
   .hole-nav .current{font-weight:700;font-size:1.05rem;min-width:110px;text-align:center;color:var(--heading);}
   .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
@@ -2087,6 +2087,7 @@ function renderHome(){
             <span class="conn-indicator ${navigator.onLine ? "conn-online" : "conn-offline"}" id="connIndicator" title="${navigator.onLine ? "Connected" : "Offline"}" aria-label="${navigator.onLine ? "Connected" : "Offline"}">
               <span class="conn-dot"></span>
             </span>
+            <button type="button" id="activeRoundPill" class="pill mode active-round-pill" style="display:none;"></button>
             <a href="#/account" class="account-chip" title="Settings" aria-label="Settings">${svgIcon("gear")}</a>
           </div>
         </div>
@@ -2108,6 +2109,20 @@ function renderHome(){
   });
 
   loadCurrentRounds().then(list => {
+    // A small always-visible pill up in the hero, next to the connection dot - the "Current
+    // round" card further down already lists every resumable round in detail, but that's
+    // below the fold until the list loads; this is the "yes, something's active" signal
+    // visible the instant Home opens. Jumps straight into the most recent one.
+    const pill = document.getElementById("activeRoundPill");
+    if (pill){
+      if (list.length){
+        pill.textContent = list.length > 1 ? "● Active rounds" : "● Active round";
+        pill.style.display = "";
+        pill.onclick = () => { location.hash = `#/${list[0].route}/${list[0].r.id}`; };
+      } else {
+        pill.style.display = "none";
+      }
+    }
     const block = document.getElementById("currentRoundsBlock");
     const card = document.getElementById("currentRoundsCard");
     if (!block || !card || !list.length) return;
@@ -4840,7 +4855,7 @@ function renderEntry(){
       const pts = stablefordPoints(hole.par, val - sr);
       return `<button type="button" class="score-chip" data-player="${p.id}" data-val="${val}"
         style="flex:1;min-width:0;padding:10px 2px;font-size:.95rem;
-        background:${isActive ? "var(--brand-dark)" : "#fff"};
+        background:${isActive ? "var(--brand-dark)" : "var(--surface)"};
         color:${isActive ? "#fff" : "var(--ink)"};
         border:1px solid ${isActive ? "var(--brand-dark)" : "var(--line)"};
         border-radius:8px;" ${finished ? "disabled" : ""}>
@@ -4935,7 +4950,7 @@ function buildScrambleDriveHtml(finished){
           const isActive = current && current.playerId === p.id;
           return `<button type="button" class="scramble-pick" data-player="${p.id}"
             style="flex:1;min-width:0;padding:8px 2px;font-size:.78rem;
-            background:${isActive ? "var(--gold)" : "#fff"};
+            background:${isActive ? "var(--gold)" : "var(--surface)"};
             color:${isActive ? "var(--brand-dark)" : "var(--ink)"};
             border:1px solid ${isActive ? "var(--gold)" : "var(--line)"};
             border-radius:8px;font-weight:${isActive ? "800" : "500"};" ${finished ? "disabled" : ""}>
@@ -4962,7 +4977,7 @@ function buildScrambleDriveTeamHtml(finished, teamKey, colorClass){
           const isActive = currentPlayerId === p.id;
           return `<button type="button" class="scramble-pick-team" data-field="${field}" data-player="${p.id}"
             style="flex:1;min-width:0;padding:8px 2px;font-size:.78rem;
-            background:${isActive ? "var(--gold)" : "#fff"};
+            background:${isActive ? "var(--gold)" : "var(--surface)"};
             color:${isActive ? "var(--brand-dark)" : "var(--ink)"};
             border:1px solid ${isActive ? "var(--gold)" : "var(--line)"};
             border-radius:8px;font-weight:${isActive ? "800" : "500"};" ${finished ? "disabled" : ""}>
@@ -5022,7 +5037,7 @@ function renderBBBPicker(finished){
               const isActive = rec[cat.key] === p.id;
               return `<button type="button" class="bbb-pick" data-cat="${cat.key}" data-player="${p.id}"
                 style="flex:1;min-width:0;padding:8px 2px;font-size:.75rem;
-                background:${isActive ? "var(--gold)" : "#fff"};
+                background:${isActive ? "var(--gold)" : "var(--surface)"};
                 color:${isActive ? "var(--brand-dark)" : "var(--ink)"};
                 border:1px solid ${isActive ? "var(--gold)" : "var(--line)"};
                 border-radius:8px;font-weight:${isActive ? "800" : "500"};" ${finished ? "disabled" : ""}>
@@ -6063,11 +6078,29 @@ function qrCodeImgHtml(url, size){
   return `<img src="${src}" width="${size}" height="${size}" alt="QR code" loading="lazy" style="border-radius:8px;border:1px solid var(--line);">`;
 }
 function buildFourballLinksHtml(bundles){
-  return `
+  // One leaderboard QR for the whole competition, not one per fourball - every fourball's own
+  // board already shows the same full combined standings (see buildPiekfynRoundBoard /
+  // buildBoardsHtml's "Full leaderboard"), so a QR per fourball was just the same leaderboard
+  // repeated. The competition page itself is the canonical link - open to anyone, no sign-in.
+  const competitionId = bundles[0] && bundles[0].round.competitionId;
+  const boardUrl = competitionId ? location.origin + location.pathname + `#/competition/${competitionId}` : null;
+  const leaderboardHtml = boardUrl ? `
+  <div class="card" style="text-align:center;">
+    <strong>Leaderboard</strong>
+    <div class="link-box" style="text-align:left;">
+      <span class="muted">Leaderboard link:</span>
+      <input type="text" readonly value="${boardUrl}" onclick="this.select()">
+      <button class="ghost copy-link-btn" data-url="${boardUrl}">Copy</button>
+    </div>
+    <div style="margin-top:10px;">
+      ${qrCodeImgHtml(boardUrl, 140)}
+      <div class="muted" style="font-size:.72rem;margin-top:4px;">Scan to view the full leaderboard</div>
+    </div>
+  </div>` : "";
+  return leaderboardHtml + `
   <h2>Fourball scoring links</h2>
   ${bundles.map(bundle => {
     const scoreUrl = location.origin + location.pathname + `#/play/${bundle.round.id}`;
-    const boardUrl = location.origin + location.pathname + `#/spectate/${bundle.round.spectatorCode}`;
     return `
     <div class="card">
       <strong>Fourball ${bundle.round.fourballIndex || "?"}</strong>
@@ -6077,19 +6110,10 @@ function buildFourballLinksHtml(bundles){
         <input type="text" readonly value="${scoreUrl}" onclick="this.select()">
         <button class="ghost copy-link-btn" data-url="${scoreUrl}">Copy</button>
       </div>
-      <div class="link-box">
-        <span class="muted">Leaderboard link:</span>
-        <input type="text" readonly value="${boardUrl}" onclick="this.select()">
-        <button class="ghost copy-link-btn" data-url="${boardUrl}">Copy</button>
-      </div>
-      <div class="row" style="gap:16px;margin-top:10px;justify-content:center;">
+      <div class="row" style="justify-content:center;margin-top:10px;">
         <div style="text-align:center;">
           ${qrCodeImgHtml(scoreUrl, 120)}
           <div class="muted" style="font-size:.72rem;margin-top:4px;">Scan to score</div>
-        </div>
-        <div style="text-align:center;">
-          ${qrCodeImgHtml(boardUrl, 120)}
-          <div class="muted" style="font-size:.72rem;margin-top:4px;">Scan to view leaderboard</div>
         </div>
       </div>
     </div>`;
