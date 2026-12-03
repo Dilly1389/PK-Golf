@@ -3377,20 +3377,7 @@ async function renderScorer(roundId){
   scorerData = await loadRoundBundle(roundId);
   if (!scorerData.round){ app.innerHTML = `<p>Round not found.</p>`; return; }
 
-  // Auto-claim: if this signed-in visitor's account is the one the organiser actually linked
-  // to a player at setup (golferUid, see readPlayersForFourball), claim that slot and switch
-  // straight to Player mode - no "tap your name" step needed, and nobody else gets offered a
-  // claim at all, since golferUid is the only thing that counts as "has an actual account"
-  // here. A guest player (no golferUid) stays on the marker flow no matter who opens the link.
-  if (currentUser && scorerData.round.scoringMode === "shared"){
-    const linked = scorerData.players.find(p => p.golferUid === currentUser.uid);
-    if (linked){
-      if (linked.claimedByUid !== currentUser.uid) await claimPlayer(roundId, linked.id);
-      // Only sets it the first time this device ever sees this round - an explicit later
-      // switch back to "Whole group" (e.g. to help mark everyone else) must stick.
-      if (localStorage.getItem(selfScoreOverrideKey(roundId)) === null) setSelfScoreOverride(roundId, true);
-    }
-  }
+  await autoClaimLinkedPlayer(roundId);
 
   // Nothing scored yet: open straight on the planned starting hole (shotgun starts put
   // different fourballs on different holes) rather than always landing on hole 1.
@@ -3564,14 +3551,8 @@ async function renderScoringOnly(roundId){
   scorerData = await loadRoundBundle(roundId);
   if (!scorerData.round){ app.innerHTML = `<p>Round not found.</p>`; return; }
 
-  // Same auto-claim as renderScorer - see the comment there.
-  if (currentUser && scorerData.round.scoringMode === "shared"){
-    const linked = scorerData.players.find(p => p.golferUid === currentUser.uid);
-    if (linked){
-      if (linked.claimedByUid !== currentUser.uid) await claimPlayer(roundId, linked.id);
-      if (localStorage.getItem(selfScoreOverrideKey(roundId)) === null) setSelfScoreOverride(roundId, true);
-    }
-  }
+  // Same auto-claim as renderScorer - see autoClaimLinkedPlayer.
+  await autoClaimLinkedPlayer(roundId);
 
   if (scorerData.scores.length === 0) scorerHole = scorerData.round.startingHole || 1;
   scheduleEditMode = false;
@@ -4268,6 +4249,31 @@ async function claimPlayer(roundId, playerId){
   await updateDoc(doc(db, "golf_rounds", roundId, "players", playerId), { claimedByUid: currentUser.uid, claimedByName: name });
   const p = scorerData.players.find(x => x.id === playerId);
   if (p){ p.claimedByUid = currentUser.uid; p.claimedByName = name; }
+}
+
+// Called right after scorerData loads, in both renderScorer and renderScoringOnly. If this
+// signed-in visitor's account is the one the organiser actually linked to a player at setup
+// (golferUid, see readPlayersForFourball), this is what skips the "Which player are you?"
+// picker and any "tap your name" step entirely - no one else gets offered either, since
+// golferUid is the only thing that counts as "has an actual account" here. A guest player
+// (no golferUid) stays exactly as it was: the marker flow on a shared round, or still asked
+// to pick themselves on an individual round.
+//
+// setSoloPlayerId is the actual fix for "still asking me which player" - isSoloView()/the
+// self-score override only decide WHETHER a device sees the solo entry screen; it's
+// getSoloPlayerId() that renderSoloEntry reads to know WHICH player's card that screen is,
+// and nothing was ever setting it here before, so the picker still showed even once claimed.
+async function autoClaimLinkedPlayer(roundId){
+  if (!currentUser) return;
+  const linked = scorerData.players.find(p => p.golferUid === currentUser.uid);
+  if (!linked) return;
+  setSoloPlayerId(linked.id);
+  if (scorerData.round.scoringMode === "shared"){
+    if (linked.claimedByUid !== currentUser.uid) await claimPlayer(roundId, linked.id);
+    // Only sets it the first time this device ever sees this round - an explicit later
+    // switch back to "Whole group" (e.g. to help mark everyone else) must stick.
+    if (localStorage.getItem(selfScoreOverrideKey(roundId)) === null) setSelfScoreOverride(roundId, true);
+  }
 }
 
 // Shown only on a shared/marker round, and only to the one signed-in visitor whose account
