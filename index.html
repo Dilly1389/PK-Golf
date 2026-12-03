@@ -1218,9 +1218,42 @@ function renderScoringHeader(courseName, roundName){
   return `
     <div class="app-header" style="text-align:center;position:relative;">
       <button id="scoringMenuBtn" class="menu-btn" type="button" aria-label="Round menu" style="position:absolute;left:16px;top:50%;transform:translateY(-50%);">${svgIcon("menu")}</button>
-      <h1 style="margin:0 0 2px;">${courseName}</h1>
-      ${roundName ? `<p class="subtitle">${roundName}</p>` : ""}
+      <img id="scoringHeaderLogo" alt="" style="display:none;height:26px;width:26px;vertical-align:-6px;margin-right:6px;border-radius:5px;">
+      <h1 id="scoringHeaderTitle" style="margin:0 0 2px;display:inline;">${courseName}</h1>
+      <p class="subtitle" id="scoringHeaderSubtitle" style="${roundName ? "" : "display:none;"}">${roundName}</p>
     </div>`;
+}
+// Swaps the scoring header to the competition's own name + logo (if one was uploaded) while
+// the Leaderboards tab is open, back to the course/round name otherwise - the course name
+// means nothing once you're looking at the whole competition's standings instead of your own
+// card. Only applies to an actual multi-fourball competition (competitionId set); a standalone
+// round has no separate competition name or logo to show anyway.
+let scoringHeaderCompCache = null;
+async function updateScoringHeaderForTab(which){
+  const titleEl = document.getElementById("scoringHeaderTitle");
+  if (!titleEl || !scorerData || !scorerData.round) return;
+  const subEl = document.getElementById("scoringHeaderSubtitle");
+  const logoEl = document.getElementById("scoringHeaderLogo");
+  const round = scorerData.round;
+  if (which === "boards" && round.competitionId){
+    if (!scoringHeaderCompCache || scoringHeaderCompCache.id !== round.competitionId){
+      try{
+        const snap = await getDoc(doc(db, "golf_competitions", round.competitionId));
+        scoringHeaderCompCache = { id: round.competitionId, name: (snap.exists() && snap.data().name) || round.name, logoURL: snap.exists() ? snap.data().logoURL : null };
+      }catch(e){ scoringHeaderCompCache = { id: round.competitionId, name: round.name, logoURL: null }; }
+    }
+    if (currentScorerTab !== "boards") return; // tab changed again while the fetch was in flight
+    titleEl.textContent = scoringHeaderCompCache.name || "";
+    if (subEl) subEl.style.display = "none";
+    if (logoEl){
+      if (scoringHeaderCompCache.logoURL){ logoEl.src = scoringHeaderCompCache.logoURL; logoEl.style.display = ""; }
+      else logoEl.style.display = "none";
+    }
+  } else {
+    titleEl.textContent = round.courseName || "";
+    if (subEl){ subEl.textContent = round.name || ""; subEl.style.display = round.name ? "" : "none"; }
+    if (logoEl) logoEl.style.display = "none";
+  }
 }
 // Round settings + Finish round — the scoring screen's own hamburger menu, separate from the
 // main app drawer (which isn't rendered on scoring screens at all). scheduleLinkHtml is "" on
@@ -3343,7 +3376,17 @@ function startElapsedTimer(elId, startedAt){
 // `locked` is true for a competition round - handicaps there are set by the organiser for the
 // whole tournament, so whoever happens to tap "Start" on a fourball shouldn't be able to casually
 // change them (same "edit from the Competition page, not here" rule other tournament fields use).
-function buildStartGateHtml(players, locked){
+// A friend-linked non-organiser player doesn't need to review or fix anyone's handicap -
+// that's the organiser's job - so they just get the Start button, nothing to check.
+function buildStartGateHtml(players, locked, simple){
+  if (simple){
+    return `
+      <div class="card" style="border-color:var(--gold);text-align:center;">
+        <strong>Ready to start?</strong>
+        <p class="muted" style="font-size:.85rem;margin:6px 0 10px;">Tap Start to begin scoring and start the round timer.</p>
+        <button id="startRoundBtn" style="width:100%;">Start round</button>
+      </div>`;
+  }
   return `
     <div class="card" style="border-color:var(--gold);text-align:center;">
       <strong>Check the names${locked ? "" : " and handicaps"} below</strong>
@@ -3448,7 +3491,7 @@ async function renderScorer(roundId){
       ${finished
         ? `<div class="card" style="text-align:center;border-color:var(--brand);"><strong>Round finished</strong><p class="muted" style="margin:4px 0 0;">Scores are locked. See the Leaderboards tab for final results.${finishedDurationText(scorerData.round)}</p></div>`
         : needsStart
-          ? buildStartGateHtml(scorerData.players, !!scorerData.round.competitionId)
+          ? buildStartGateHtml(scorerData.players, !!scorerData.round.competitionId, !!(currentUser && scorerData.round.ownerUid !== currentUser.uid && scorerData.players.some(p => p.golferUid === currentUser.uid)))
           : (isSolo
             ? `<div class="solo-status-bar"><span id="elapsedTimer"></span><span id="estFinishTime"></span><span id="roundScoreToPar"></span></div>`
             : `<div class="row" style="margin:10px 0;justify-content:center;"><span id="elapsedTimer" class="muted" style="font-size:.85rem;"></span></div>`)}
@@ -3619,7 +3662,7 @@ async function renderScoringOnly(roundId){
       ${finished
         ? `<div class="card" style="text-align:center;border-color:var(--brand);"><strong>Round finished</strong><p class="muted" style="margin:4px 0 0;">Scores are locked. See the Leaderboards tab for final results.${finishedDurationText(scorerData.round)}</p></div>`
         : needsStart
-          ? buildStartGateHtml(scorerData.players, !!scorerData.round.competitionId)
+          ? buildStartGateHtml(scorerData.players, !!scorerData.round.competitionId, !!(currentUser && scorerData.round.ownerUid !== currentUser.uid && scorerData.players.some(p => p.golferUid === currentUser.uid)))
           : (isSolo
             ? `<div class="solo-status-bar"><span id="elapsedTimer"></span><span id="estFinishTime"></span><span id="roundScoreToPar"></span></div>`
             : `<div class="row" style="margin:10px 0;justify-content:center;"><span id="elapsedTimer" class="muted" style="font-size:.85rem;"></span></div>`)}
@@ -4158,6 +4201,7 @@ async function finishRound(roundId){
 let currentScorerTab = "score";
 function switchScorerTabUI(which){
   currentScorerTab = which;
+  updateScoringHeaderForTab(which);
   const scheduleTab = document.getElementById("scheduleTab");
   if (scheduleTab) scheduleTab.style.display = which === "schedule" ? "" : "none";
   document.getElementById("scoreTab").style.display = which === "score" ? "" : "none";
@@ -5152,6 +5196,22 @@ async function renderSpectator(code){
   const bundle = await loadRoundBundle(roundId);
   currentBundle = bundle;
   piekfynActiveTab = "fourballs";
+  // Same reason renderScorer/renderScoringOnly load this: a Piekfyn round's own board only
+  // shows every fourball once siblings are loaded (buildPiekfynRoundBoard) - without it, the
+  // "scan to view leaderboard" QR code would quietly show just this one fourball's 3 matches
+  // again instead of the real competition-wide standings. Not loadSiblingBundles itself - that
+  // one assumes the live scorer's own scorerData/DOM, neither of which exist on this read-only
+  // page. A one-time fetch into the same siblingBundles global is enough for a snapshot view;
+  // this fourball's own scores still live-update below regardless.
+  siblingBundles = [];
+  if (bundle.round.competitionId){
+    try{
+      const roundsSnap = await getDocs(query(collection(db, "golf_rounds"), where("competitionId", "==", bundle.round.competitionId)));
+      const others = roundsSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => !r.deleted && r.id !== bundle.round.id)
+        .sort((a,b) => (a.fourballIndex||0) - (b.fourballIndex||0));
+      siblingBundles = await Promise.all(others.map(r => loadRoundBundle(r.id)));
+    }catch(e){ console.error("spectator sibling load failed", e); siblingBundles = []; }
+  }
 
   function renderSpectatorBoards(){
     document.getElementById("boards").innerHTML = buildBoardsHtml(bundle, {alwaysIncludeStableford: false});
@@ -5995,11 +6055,19 @@ function buildPerFourballBoards(bundles, builderFn){
     ${builderFn(bundle)}`).join("");
 }
 
+// api.qrserver.com - free, no key, no new library (same approach already noted in TODO.md).
+// Just an <img> pointed at a public QR-generation endpoint; nothing from this app is sent to
+// it beyond the link itself, which is already meant to be shared with anyone who scans it.
+function qrCodeImgHtml(url, size){
+  const src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(url)}`;
+  return `<img src="${src}" width="${size}" height="${size}" alt="QR code" loading="lazy" style="border-radius:8px;border:1px solid var(--line);">`;
+}
 function buildFourballLinksHtml(bundles){
   return `
   <h2>Fourball scoring links</h2>
   ${bundles.map(bundle => {
     const scoreUrl = location.origin + location.pathname + `#/play/${bundle.round.id}`;
+    const boardUrl = location.origin + location.pathname + `#/spectate/${bundle.round.spectatorCode}`;
     return `
     <div class="card">
       <strong>Fourball ${bundle.round.fourballIndex || "?"}</strong>
@@ -6008,6 +6076,21 @@ function buildFourballLinksHtml(bundles){
         <span class="muted">Scoring link:</span>
         <input type="text" readonly value="${scoreUrl}" onclick="this.select()">
         <button class="ghost copy-link-btn" data-url="${scoreUrl}">Copy</button>
+      </div>
+      <div class="link-box">
+        <span class="muted">Leaderboard link:</span>
+        <input type="text" readonly value="${boardUrl}" onclick="this.select()">
+        <button class="ghost copy-link-btn" data-url="${boardUrl}">Copy</button>
+      </div>
+      <div class="row" style="gap:16px;margin-top:10px;justify-content:center;">
+        <div style="text-align:center;">
+          ${qrCodeImgHtml(scoreUrl, 120)}
+          <div class="muted" style="font-size:.72rem;margin-top:4px;">Scan to score</div>
+        </div>
+        <div style="text-align:center;">
+          ${qrCodeImgHtml(boardUrl, 120)}
+          <div class="muted" style="font-size:.72rem;margin-top:4px;">Scan to view leaderboard</div>
+        </div>
       </div>
     </div>`;
   }).join("")}`;
@@ -6253,7 +6336,11 @@ function buildPiekfynRoundBoard(bundle){
   // one leaderboard, not a per-fourball one that only ever showed this group's 3 matches.
   // Genuinely standalone (no competitionId, or siblings haven't loaded yet): just this one.
   const allBundles = siblingBundles.length ? [bundle, ...siblingBundles].sort((a,b) => (a.round.fourballIndex||0) - (b.round.fourballIndex||0)) : [bundle];
-  const linkHtml = bundle.round.competitionId
+  // Same restriction as the fourball switcher - settings and every other group's scoring
+  // link are an organiser thing, not something a guest (or a non-organiser account-linked
+  // player) has any reason to see.
+  const isOrganiser = !!(currentUser && bundle.round.ownerUid && currentUser.uid === bundle.round.ownerUid);
+  const linkHtml = (bundle.round.competitionId && isOrganiser)
     ? `<div class="team-scorecard-link" data-standings-link="${bundle.round.competitionId}" role="button" tabindex="0">Competition settings &amp; every fourball's scoring link</div>`
     : "";
   return buildPiekfynCompetitionBoard(bundle.round, allBundles) + linkHtml;
