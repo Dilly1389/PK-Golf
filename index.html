@@ -884,6 +884,21 @@ function formatYardage(yards){
 function formatMetres(metres){
   return getPrefs().units === "yards" ? { value: Math.round(metres / 0.9144), unit: "yards" } : { value: metres, unit: "metres" };
 }
+// True on any device that isn't the one account-linked player for this round (see
+// golferUid/autoClaimLinkedPlayer) - a guest has no profile of their own to carry a yards/
+// metres preference, and the device-local getPrefs() default (yards) isn't necessarily theirs
+// either, so distance shown to a guest is always metres, regardless of this device's own
+// units preference. The account-linked player keeps using their own getPrefs() choice.
+function isGuestForThisRound(){
+  if (!scorerData || !scorerData.round || !scorerData.players) return true;
+  return !(currentUser && scorerData.players.some(p => p.golferUid === currentUser.uid));
+}
+function scoringYardage(yards){
+  return isGuestForThisRound() ? { value: Math.round(yards * 0.9144), unit: "m" } : formatYardage(yards);
+}
+function scoringMetres(metres){
+  return isGuestForThisRound() ? { value: metres, unit: "metres" } : formatMetres(metres);
+}
 let wakeLockSentinel = null;
 async function applyWakeLockPref(on){
   try {
@@ -4506,7 +4521,7 @@ async function refreshSoloGpsHero(hole, player, finished){
     const youLL = await getCurrentLatLng();
     if (token !== soloGpsToken) return;
     const dMetres = Math.round(haversineMeters(youLL, [pin.lat, pin.lng]));
-    const d = formatMetres(dMetres);
+    const d = scoringMetres(dMetres);
     heroEl.innerHTML = `<div class="solo-gps-hero"><div class="num">${d.value}</div><div class="unit">${d.unit} to middle</div></div>`;
   } catch(e){
     if (token !== soloGpsToken) return;
@@ -4652,7 +4667,7 @@ function renderSoloEntry(card, hole, finished){
       <button type="button" class="secondary solo-focus-arrow" id="soloPrevHole" ${scorerHole===1?"disabled":""}>&larr;</button>
       <div class="solo-hole-focus">
         <div class="meta">Hole <b>${hole.holeNumber}</b> &middot; Par <b>${hole.par}</b> &middot; S.I. <b>${hole.strokeIndex}</b></div>
-        ${hole.yards ? `<div class="yard">${formatYardage(hole.yards).value} ${formatYardage(hole.yards).unit} to middle</div>` : ""}
+        ${hole.yards ? `<div class="yard">${scoringYardage(hole.yards).value} ${scoringYardage(hole.yards).unit} to middle</div>` : ""}
       </div>
       <button type="button" class="secondary solo-focus-arrow" id="soloNextHole" ${scorerHole===18?"disabled":""}>&rarr;</button>
     </div>
@@ -4795,7 +4810,7 @@ function renderEntry(){
   // the group/marker grid never had either, so the marker was scoring blind on distance.
   const groupDistanceHtml = `
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <span class="muted" style="font-size:.82rem;">${hole.yards ? `${formatYardage(hole.yards).value} ${formatYardage(hole.yards).unit} to middle` : ""}</span>
+      <span class="muted" style="font-size:.82rem;">${hole.yards ? `${scoringYardage(hole.yards).value} ${scoringYardage(hole.yards).unit} to middle` : ""}</span>
       <button type="button" class="secondary" id="groupMapBtn" style="font-size:.78rem;padding:4px 10px;">&#128506; Map</button>
     </div>`;
 
@@ -5023,16 +5038,20 @@ function clearScore(playerId){
   return deleteDoc(doc(db, "golf_rounds", scorerData.round.id, "scores", `${playerId}_${hole}`)).catch(showScoreError);
 }
 
-// While scoring a fourball that's part of a (non-Piekfyn) competition, its own Leaderboards tab
-// also embeds the full combined leaderboard below its own board, so the scorer can see both
-// without leaving the scoring screen. Piekfyn already has its own cross-fourball board built in.
+// While scoring a fourball that's part of a competition, its own Leaderboards tab also embeds
+// the full combined leaderboard, so the scorer can see the real competition-wide standings
+// without leaving the scoring screen. Piekfyn used to be skipped here on the assumption its own
+// board already covered this - it didn't: buildPiekfynRoundBoard only ever fed it this one
+// fourball's bundle, so it quietly showed a "Team A vs Team B" board scoped to this fourball's
+// 3 matches alone, not the competition's full set - loading siblings here is what lets it show
+// the real thing instead.
 let siblingBundles = [];
 let siblingUnsubs = [];
 async function loadSiblingBundles(round){
   if (siblingUnsubs.length) siblingUnsubs.forEach(u => u());
   siblingUnsubs = [];
   siblingBundles = [];
-  if (!round.competitionId || round.gameModes.includes("piekfyn")) return;
+  if (!round.competitionId) return;
 
   const roundsSnap = await getDocs(query(collection(db, "golf_rounds"), where("competitionId", "==", round.competitionId)));
   const others = roundsSnap.docs.map(d => ({ id: d.id, ...d.data() }))
@@ -6212,10 +6231,14 @@ function piekfynStatusClass(m){
 // "competition" — the round itself already carries teamAName/teamBName, so it stands in for
 // the comp argument directly.
 function buildPiekfynRoundBoard(bundle){
+  // Real competition: show every fourball's board, same as the competition page itself -
+  // one leaderboard, not a per-fourball one that only ever showed this group's 3 matches.
+  // Genuinely standalone (no competitionId, or siblings haven't loaded yet): just this one.
+  const allBundles = siblingBundles.length ? [bundle, ...siblingBundles].sort((a,b) => (a.round.fourballIndex||0) - (b.round.fourballIndex||0)) : [bundle];
   const linkHtml = bundle.round.competitionId
-    ? `<div class="team-scorecard-link" data-standings-link="${bundle.round.competitionId}" role="button" tabindex="0">Part of a multi-fourball competition — view overall standings</div>`
+    ? `<div class="team-scorecard-link" data-standings-link="${bundle.round.competitionId}" role="button" tabindex="0">Competition settings &amp; every fourball's scoring link</div>`
     : "";
-  return linkHtml + buildPiekfynCompetitionBoard(bundle.round, [bundle]);
+  return buildPiekfynCompetitionBoard(bundle.round, allBundles) + linkHtml;
 }
 
 // Which Piekfyn tab is open on the competition/standings scoreboard — module-level so it
