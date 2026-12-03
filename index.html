@@ -313,6 +313,11 @@
   .pf-tab-panel.active{display:block;}
   .pf-fb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;}
   .pf-fb-card{padding:14px 16px;}
+  .pf-fb-summary{cursor:pointer;list-style:none;}
+  .pf-fb-summary::-webkit-details-marker{display:none;}
+  .pf-fb-summary::after{content:"\25be";display:block;text-align:center;color:var(--muted);font-size:.8rem;margin-top:6px;}
+  .pf-fb-card[open] .pf-fb-summary::after{content:"\25b4";}
+  .pf-fb-card-body{margin-top:10px;padding-top:9px;border-top:1px solid var(--line);}
   .pf-match-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;}
   .pf-match-row + .pf-match-row{border-top:1px solid var(--line);}
   .pf-match-row[data-match]{cursor:pointer;}
@@ -1380,8 +1385,17 @@ async function render(){
 
   // Home screen requires sign-in, same as PK Fishing's gate — shared round/spectator/
   // scoring links above stay open to anyone with the link regardless of auth state.
+  // But a guest has no account to sign in with at all, and nothing past this gate (My
+  // rounds, New round, History, Competitions, Friends) means anything to them anyway - if
+  // this device remembers an active round (rememberRound, same thing the signed-in "Resume"
+  // card reads), send them straight back to it instead of stranding them on a sign-in wall
+  // they can never get past. recallRound() is plain localStorage, no account needed.
   if (!authResolved) return renderAuthLoading();
-  if (!currentUser) return renderSignInGate();
+  if (!currentUser){
+    const last = recallRound();
+    if (last && last.id){ location.hash = `#/${last.route === "play" ? "play" : "score"}/${last.id}`; return; }
+    return renderSignInGate();
+  }
   if (parts[0] === "new-round") return renderNewRound();
   if (parts[0] === "history") return renderHistory();
   if (parts[0] === "competitions") return renderCompetitionsList();
@@ -6289,24 +6303,31 @@ function buildPiekfynCompetitionBoard(comp, bundles){
       { key: "team", label: `${escapeHtml(teamAName)} vs ${escapeHtml(teamBName)} (fourball)`, text: formatMatchStatus(pts.teamMatch, teamAName, teamBName), cls: piekfynStatusClass(pts.teamMatch) },
     ];
 
+    // Collapsed by default - the summary alone (name, status, points) is what someone
+    // scanning the whole competition actually wants; the match-by-match detail is one tap
+    // away, not forced on everyone up front.
     return `
-      <div class="card pf-fb-card">
-        <div class="row" style="justify-content:space-between;align-items:baseline;">
-          <strong style="font-size:.92rem;">Fourball ${bundle.round.fourballIndex || idx+1}</strong>
-          <span class="muted" style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${pts.decidedCount === 3 ? "Final" : (pts.teamMatch.holesPlayed === 0 && !pts.inProgress ? "Not started" : "In progress")}</span>
+      <details class="card pf-fb-card">
+        <summary class="pf-fb-summary">
+          <div class="row" style="justify-content:space-between;align-items:baseline;">
+            <strong style="font-size:.92rem;">Fourball ${bundle.round.fourballIndex || idx+1}</strong>
+            <span class="muted" style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${pts.decidedCount === 3 ? "Final" : (pts.teamMatch.holesPlayed === 0 && !pts.inProgress ? "Not started" : "In progress")}</span>
+          </div>
+          <div class="row" style="justify-content:center;align-items:baseline;gap:7px;margin-top:9px;">
+            <strong style="color:${teamColorTextColor(teamAColor)};font-size:.92rem;">${pts.liveA}</strong>
+            <span class="muted" style="font-size:.7rem;">points</span>
+            <strong style="color:${teamColorTextColor(teamBColor)};font-size:.92rem;">${pts.liveB}</strong>
+          </div>
+        </summary>
+        <div class="pf-fb-card-body">
+          <div class="muted" style="font-size:.78rem;margin:2px 0 6px;">${bundle.players.filter(p=>p.team==="A").map(p=>escapeHtml(p.name)).join(" & ")} &nbsp;vs&nbsp; ${bundle.players.filter(p=>p.team==="B").map(p=>escapeHtml(p.name)).join(" & ")}</div>
+          ${matchRows.map(r => `
+            <div class="pf-match-row" data-match="${r.key}" data-round="${bundle.round.id}" role="button" tabindex="0">
+              <span style="font-size:.84rem;">${r.label}</span>
+              <span class="row" style="gap:2px;flex-wrap:nowrap;"><span class="pf-pill ${r.cls}" style="${r.cls === "status-up" ? teamSolidStyle(teamAColor) : r.cls === "status-down" ? teamSolidStyle(teamBColor) : ""}">${r.text}</span><span class="pf-chev">&rsaquo;</span></span>
+            </div>`).join("")}
         </div>
-        <div class="muted" style="font-size:.78rem;margin:2px 0 6px;">${bundle.players.filter(p=>p.team==="A").map(p=>escapeHtml(p.name)).join(" & ")} &nbsp;vs&nbsp; ${bundle.players.filter(p=>p.team==="B").map(p=>escapeHtml(p.name)).join(" & ")}</div>
-        ${matchRows.map(r => `
-          <div class="pf-match-row" data-match="${r.key}" data-round="${bundle.round.id}" role="button" tabindex="0">
-            <span style="font-size:.84rem;">${r.label}</span>
-            <span class="row" style="gap:2px;flex-wrap:nowrap;"><span class="pf-pill ${r.cls}" style="${r.cls === "status-up" ? teamSolidStyle(teamAColor) : r.cls === "status-down" ? teamSolidStyle(teamBColor) : ""}">${r.text}</span><span class="pf-chev">&rsaquo;</span></span>
-          </div>`).join("")}
-        <div class="row" style="justify-content:center;align-items:baseline;gap:7px;margin-top:9px;padding-top:9px;border-top:1px solid var(--line);">
-          <strong style="color:${teamColorTextColor(teamAColor)};font-size:.92rem;">${pts.liveA}</strong>
-          <span class="muted" style="font-size:.7rem;">points</span>
-          <strong style="color:${teamColorTextColor(teamBColor)};font-size:.92rem;">${pts.liveB}</strong>
-        </div>
-      </div>`;
+      </details>`;
   }).join("");
 
   const totalMatches = bundles.length * 3;
