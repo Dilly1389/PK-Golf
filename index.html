@@ -4225,9 +4225,20 @@ function myClaimedPlayer(){
 // True whenever THIS device should show the one-player solo entry screen: either the round
 // itself is individual-mode, or it's a shared/marker round where this signed-in device claimed
 // a player and switched its own toggle to "Just me".
+//
+// Individual mode has one more wrinkle: when the organiser also ticked "I'll enter scores for
+// the rest of my group" (markOthersEnabled), that's a declared marker for this round - a guest
+// device (no golferUid link) no longer gets its own "Which player are you?" card at all, same
+// restriction as a shared/marker round's guests. An account-linked device still gets its own
+// card regardless, exactly like a claimed player on a shared round does.
 function isSoloView(){
   if (!scorerData || !scorerData.round) return false;
-  if (scorerData.round.scoringMode === "individual") return true;
+  if (scorerData.round.scoringMode === "individual"){
+    if (scorerData.round.markOthersEnabled){
+      return !!(currentUser && scorerData.players.some(p => p.golferUid === currentUser.uid));
+    }
+    return true;
+  }
   if (scorerData.round.scoringMode !== "shared") return false;
   return !!(myClaimedPlayer() && getSelfScoreOverride(scorerData.round.id));
 }
@@ -4780,7 +4791,23 @@ function renderEntry(){
       </div>`;
   }).join("");
 
-  card.innerHTML = scrambleHtml + playersHtml;
+  // Same map/distance a solo player's own screen already has (openSoloMap, loadGreenPinsFor) -
+  // the group/marker grid never had either, so the marker was scoring blind on distance.
+  const groupDistanceHtml = `
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <span class="muted" style="font-size:.82rem;">${hole.yards ? `${formatYardage(hole.yards).value} ${formatYardage(hole.yards).unit} to middle` : ""}</span>
+      <button type="button" class="secondary" id="groupMapBtn" style="font-size:.78rem;padding:4px 10px;">&#128506; Map</button>
+    </div>`;
+
+  card.innerHTML = groupDistanceHtml + scrambleHtml + playersHtml;
+
+  const groupMapBtn = document.getElementById("groupMapBtn");
+  if (groupMapBtn) groupMapBtn.onclick = async () => {
+    let pins = {};
+    try { pins = await loadGreenPinsFor(scorerData.round.courseName); } catch(e){ /* map still opens, just without a saved pin */ }
+    const pin = pins[String(hole.holeNumber)];
+    openSoloMap(hole, null, pin ? "view" : "place", pin || null);
+  };
 
   card.querySelectorAll(".scramble-pick").forEach(btn => {
     btn.addEventListener("click", () => saveScrambleDrive("playerId", btn.dataset.player));
