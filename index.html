@@ -5090,15 +5090,19 @@ async function loadSiblingBundles(round){
   renderBoards();   // sibling data just arrived — refresh once now, on top of the live updates above
 }
 
-// Lets a marshal/marker scoring a whole competition check on another fourball without backing
-// out to the competition page each time. Picking your OWN fourball still opens its scoring
-// screen; picking any OTHER one always opens its read-only spectator scorecard, never that
-// fourball's own live scoring screen - checking on another group shouldn't be able to touch
-// their scores.
+// Lets the organiser check on another fourball without backing out to the competition page
+// each time - nobody else gets this. A guest (or any account-linked player who isn't the
+// organiser) has no reason to be jumping between other groups' scorecards, so this only
+// renders at all for the signed-in account whose uid created the competition (ownerUid, the
+// same one every fourball round was stamped with at creation). Picking your OWN fourball still
+// opens its scoring screen; picking any OTHER one always opens its read-only spectator
+// scorecard, never that fourball's own live scoring screen - checking on another group
+// shouldn't be able to touch their scores either, organiser included.
 function renderFourballSwitcher(roundId, routePrefix){
   const el = document.getElementById("fourballSwitcher");
   if (!el) return;
-  if (!siblingBundles.length){ el.innerHTML = ""; return; }
+  const isOrganiser = !!(currentUser && scorerData.round.ownerUid && currentUser.uid === scorerData.round.ownerUid);
+  if (!siblingBundles.length || !isOrganiser){ el.innerHTML = ""; return; }
   const all = [scorerData, ...siblingBundles].sort((a,b) => (a.round.fourballIndex||0) - (b.round.fourballIndex||0));
   el.innerHTML = `
     <label style="margin-top:0;">Switch fourball</label>
@@ -6311,7 +6315,7 @@ function buildPiekfynCompetitionBoard(comp, bundles){
         <summary class="pf-fb-summary">
           <div class="row" style="justify-content:space-between;align-items:baseline;">
             <strong style="font-size:.92rem;">Fourball ${bundle.round.fourballIndex || idx+1}</strong>
-            <span class="muted" style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${pts.decidedCount === 3 ? "Final" : (pts.teamMatch.holesPlayed === 0 && !pts.inProgress ? "Not started" : "In progress")}</span>
+            <span class="muted" style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${pts.decidedCount === 3 ? "Final" : (pts.teamMatch.holesPlayed === 0 && !pts.inProgress ? "Not started" : `Thru ${pts.teamMatch.holesPlayed}`)}</span>
           </div>
           <div class="row" style="justify-content:center;align-items:baseline;gap:7px;margin-top:9px;">
             <strong style="color:${teamColorTextColor(teamAColor)};font-size:.92rem;">${pts.liveA}</strong>
