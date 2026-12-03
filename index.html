@@ -2377,6 +2377,7 @@ function renderNewRound(){
               <span class="muted" style="font-size:.6rem;text-align:center;">No logo</span>
             </div>
             <button type="button" class="secondary" id="tournamentLogoBtn">Add logo</button>
+            <button type="button" class="secondary" id="tournamentLogoRemoveBtn" style="display:none;color:var(--danger,#b3261e);">Remove</button>
             <span class="muted" id="tournamentLogoName" style="font-size:.78rem;"></span>
             <input type="file" id="tournamentLogoInput" accept="image/*" style="display:none;">
           </div>
@@ -2993,8 +2994,18 @@ function renderNewRound(){
   // in memory and previewed, so picking a file costs nothing if the round never gets created.
   const LOGO_MAX_BYTES = 5 * 1024 * 1024;
   tournamentLogoFile = null;
-  document.getElementById("tournamentLogoBtn").onclick = () => document.getElementById("tournamentLogoInput").click();
-  document.getElementById("tournamentLogoInput").addEventListener("change", (e) => {
+  const logoInput = document.getElementById("tournamentLogoInput");
+  const logoRemoveBtn = document.getElementById("tournamentLogoRemoveBtn");
+  function clearTournamentLogo(){
+    tournamentLogoFile = null;
+    logoInput.value = "";   // so picking the exact same file again still fires "change"
+    document.getElementById("tournamentLogoName").textContent = "";
+    document.getElementById("tournamentLogoPreview").innerHTML = `<span class="muted" style="font-size:.6rem;text-align:center;">No logo</span>`;
+    logoRemoveBtn.style.display = "none";
+  }
+  document.getElementById("tournamentLogoBtn").onclick = () => logoInput.click();
+  logoRemoveBtn.onclick = clearTournamentLogo;
+  logoInput.addEventListener("change", (e) => {
     const file = e.target.files[0];
     const nameEl = document.getElementById("tournamentLogoName");
     if (!file) return;
@@ -3003,6 +3014,7 @@ function renderNewRound(){
     tournamentLogoFile = file;
     nameEl.textContent = file.name;
     document.getElementById("tournamentLogoPreview").innerHTML = `<img src="${URL.createObjectURL(file)}" style="width:100%;height:100%;object-fit:cover;">`;
+    logoRemoveBtn.style.display = "";
   });
 }
 
