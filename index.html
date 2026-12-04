@@ -416,9 +416,14 @@
   /* Schedule/Score/Leaderboards moved to the bottom, like a native app's tab bar, now that
      the top header has no hamburger to also anchor a menu off. */
   .wrap.solo-fullscreen .tab-bar{flex:0 0 auto;order:2;}
-  .wrap.solo-fullscreen #scoreTab{flex:1;min-height:0;display:flex;flex-direction:column;}
+  .wrap.solo-fullscreen #scoreTab{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;}
   .wrap.solo-fullscreen #entryCard{flex:1;min-height:0;display:flex;flex-direction:column;}
   .wrap.solo-fullscreen .solo-gps-wrap{flex:1;min-height:60px;}
+  /* Leaderboards tab (#boardsTab) was missing its own scroll entirely - .content above it is
+     overflow:hidden, so a competition board with more fourballs than fit on screen was just
+     cut off with no way to reach the rest, worst on an installed/standalone PWA where there's
+     no browser chrome to borrow extra height from. */
+  .wrap.solo-fullscreen #boardsTab{flex:1;min-height:0;overflow-y:auto;}
 
   /* ===== Solo scoring mode ("everyone scores their own round") ===== */
   .solo-strip{padding:6px 2px;}
@@ -1258,12 +1263,13 @@ async function updateScoringHeaderForTab(which){
 // Round settings + Finish round — the scoring screen's own hamburger menu, separate from the
 // main app drawer (which isn't rendered on scoring screens at all). scheduleLinkHtml is "" on
 // the spectator/"play" route, which has no Schedule tab to jump to.
-function renderScoringDrawer(scheduleLinkHtml, showFinish){
+function renderScoringDrawer(scheduleLinkHtml, showFinish, competitionId){
   return `
     <div id="scoringDrawerOverlay" class="app-drawer-overlay"></div>
     <nav id="scoringDrawer" class="app-drawer">
       <div class="app-drawer-head">Round menu</div>
       ${scheduleLinkHtml}
+      ${competitionId ? `<button type="button" id="drawerLeaderboardLink" class="drawer-link" data-competition="${competitionId}">${svgIcon("trophy")} Leaderboard QR &amp; link</button>` : ""}
       <a href="#/preferences" class="drawer-link">${svgIcon("gear")} Preferences</a>
       ${showFinish ? `<div style="padding:16px 18px;margin-top:auto;border-top:1px solid var(--line);"><button id="finishBtn" type="button" style="width:100%;background:var(--danger);border-color:var(--danger);">Finish round</button></div>` : ""}
     </nav>`;
@@ -3481,7 +3487,7 @@ async function renderScorer(roundId){
 
   app.innerHTML = `
     ${renderScoringHeader(scorerData.round.courseName, scorerData.round.name)}
-    ${renderScoringDrawer(`<button type="button" id="drawerScheduleLink" class="drawer-link">${svgIcon("clock")} Round settings</button>`, !needsStart && !finished)}
+    ${renderScoringDrawer(`<button type="button" id="drawerScheduleLink" class="drawer-link">${svgIcon("clock")} Round settings</button>`, !needsStart && !finished, scorerData.round.competitionId)}
     <div class="tab-bar">
       <button class="tab-btn active" id="tabScoreBtn">Score</button>
       ${canMarkOthers() ? `<button class="tab-btn" id="tabMarkOthersBtn">Mark others</button>` : ""}
@@ -3654,7 +3660,7 @@ async function renderScoringOnly(roundId){
 
   app.innerHTML = `
     ${renderScoringHeader(scorerData.round.courseName, scorerData.round.name)}
-    ${renderScoringDrawer("", !needsStart && !finished)}
+    ${renderScoringDrawer("", !needsStart && !finished, scorerData.round.competitionId)}
     <div class="tab-bar">
       <button class="tab-btn active" id="tabScoreBtn">Score</button>
       ${canMarkOthers() ? `<button class="tab-btn" id="tabMarkOthersBtn">Mark others</button>` : ""}
@@ -4632,18 +4638,30 @@ async function openSoloMap(hole, player, mode, pin){
     const realDist = Math.round(soloLeafletMap.distance(youLL, greenLL));
     document.getElementById("soloMapFooter").innerHTML = `<div class="solo-map-dist-banner">${realDist} m to green</div><div class="solo-map-note">Real OpenStreetMap tiles via Leaflet. This pin was saved once and is reused every round.</div>`;
   } else {
-    // Centre on the course itself, not the device's live GPS — testing/placing a pin away
-    // from the actual green (or with location denied) used to drop you in Johannesburg's
-    // city centre by default, which was useless. The course's own saved lat/lng is a much
-    // better starting point; live GPS is still shown via the "You" marker in view mode.
+    // Centre near THIS hole, not a generic course-wide point. An adjacent hole's own saved
+    // pin is a much better starting point than the course's single lat/lng (usually just the
+    // clubhouse/entrance, which can be many holes away from wherever you actually are) -
+    // without this, the map opened somewhere unfamiliar regardless of which hole you were
+    // placing a pin for, making it easy to tap the wrong real-world spot even though the save
+    // itself always correctly uses this hole's own number (hole.holeNumber, fixed for the
+    // whole time this map is open - it's the centering that was wrong, not the save).
     let center = null;
     try {
-      const courseSnap = await getDoc(doc(db, "golf_courses", slugify(scorerData.round.courseName)));
-      if (courseSnap.exists()){
-        const c = courseSnap.data();
-        if (c.lat != null && c.lng != null) center = [c.lat, c.lng];
+      const allPins = await loadGreenPinsFor(scorerData.round.courseName);
+      for (let d = 1; d <= 17 && !center; d++){
+        const nearby = allPins[String(hole.holeNumber - d)] || allPins[String(hole.holeNumber + d)];
+        if (nearby) center = [nearby.lat, nearby.lng];
       }
-    } catch(e){ /* fall through to GPS/default below */ }
+    } catch(e){ /* fall through below */ }
+    if (!center){
+      try {
+        const courseSnap = await getDoc(doc(db, "golf_courses", slugify(scorerData.round.courseName)));
+        if (courseSnap.exists()){
+          const c = courseSnap.data();
+          if (c.lat != null && c.lng != null) center = [c.lat, c.lng];
+        }
+      } catch(e){ /* fall through to GPS/default below */ }
+    }
     if (!center){ try { center = await getCurrentLatLng(); } catch(e){ center = pin ? [pin.lat, pin.lng] : [-26.2041, 28.0473]; } }
     soloLeafletMap.setView(center, 17);
     document.getElementById("soloMapFooter").innerHTML = `
@@ -5430,22 +5448,12 @@ async function renderCompetition(competitionId){
   const subtitle = mode === "piekfyn"
     ? `${comp.teamAName || "Team A"} vs ${comp.teamBName || "Team B"}`
     : `${competitionModeLabel(mode)}${comp.courseName ? " · " + comp.courseName : ""}`;
-  // The competition's own page has Edit/Delete and every fourball's own scoring link — not safe
-  // to hand to a spectator. #/standings/ is the read-only view built for exactly that: the
-  // combined leaderboard with none of those controls, so sharing it can't touch anyone's scores.
-  const standingsUrl = location.origin + location.pathname + `#/standings/${comp.id}`;
-
   mountPage({
     title: comp.name,
     subtitle,
     badge: "live",
     route: null,
     bodyHtml: `
-    <div class="link-box">
-      <span class="muted">Spectator link:</span>
-      <input type="text" readonly value="${standingsUrl}" onclick="this.select()">
-      <button class="ghost copy-link-btn" data-url="${standingsUrl}">Copy</button>
-    </div>
     <div id="competitionControls"></div>
     <div id="competitionBody"><p class="muted">Loading…</p></div>
     `,
@@ -6083,7 +6091,12 @@ function buildFourballLinksHtml(bundles){
   // buildBoardsHtml's "Full leaderboard"), so a QR per fourball was just the same leaderboard
   // repeated. The competition page itself is the canonical link - open to anyone, no sign-in.
   const competitionId = bundles[0] && bundles[0].round.competitionId;
-  const boardUrl = competitionId ? location.origin + location.pathname + `#/competition/${competitionId}` : null;
+  // #/standings/ not #/competition/ - the latter is the organiser's own management page
+  // (Edit/Delete, every fourball's scoring link) and would hand a spectator who scans this
+  // QR all of that too. #/standings/ renders through the same buildCompetitionBody() the
+  // in-scorer Leaderboards tab uses, so this is the one page that actually looks like what
+  // players already see, with nothing extra.
+  const boardUrl = competitionId ? location.origin + location.pathname + `#/standings/${competitionId}` : null;
   const leaderboardHtml = boardUrl ? `
   <div class="card" style="text-align:center;">
     <strong>Leaderboard</strong>
@@ -6714,6 +6727,38 @@ function openScorecard(playerId){
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
 }
 
+// Reached from the scoring screen's own hamburger menu (#drawerLeaderboardLink) so a marker
+// can show the competition's QR code or hand someone the link without leaving the scoring
+// screen. Same #/standings/ URL as buildFourballLinksHtml's own "Leaderboard" entry - the
+// safe, read-only board with none of the organiser's edit/delete/scoring-link controls.
+function openLeaderboardLinkModal(competitionId){
+  const url = location.origin + location.pathname + `#/standings/${competitionId}`;
+  const html = `
+    <div class="scorecard-overlay" id="scorecardOverlay">
+      <div class="scorecard-panel" style="max-width:360px;text-align:center;">
+        <button class="scorecard-close" id="scorecardCloseBtn">&times;</button>
+        <h2 style="margin:0 0 10px;color:var(--brand-dark);">Leaderboard</h2>
+        <div class="link-box" style="text-align:left;">
+          <span class="muted">Leaderboard link:</span>
+          <input type="text" readonly value="${url}" onclick="this.select()">
+          <button class="ghost copy-link-btn" data-url="${url}">Copy</button>
+        </div>
+        <div style="margin-top:14px;">
+          ${qrCodeImgHtml(url, 180)}
+          <div class="muted" style="font-size:.78rem;margin-top:6px;">Scan to view the full leaderboard</div>
+        </div>
+      </div>
+    </div>`;
+  const wrapper = document.createElement("div");
+  wrapper.innerHTML = html;
+  document.body.appendChild(wrapper.firstElementChild);
+  pushPkLayer("scorecardModal");
+  const overlay = document.getElementById("scorecardOverlay");
+  document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
+  document.getElementById("scorecardOverlay").querySelector(".copy-link-btn").onclick = (e) => navigator.clipboard.writeText(e.target.dataset.url);
+}
+
 // Generic "dismissible UI layer closes on the device's own back button" mechanism, shared by
 // every scorecard-style modal, both hamburger drawers, the course picker overlay and scorer
 // tab switches (see their own open/close functions below). Each open pushes a throwaway
@@ -6782,7 +6827,7 @@ function openHowItWorksModal(){
         <ul style="margin:0;padding-left:20px;font-size:.88rem;line-height:1.5;">
           <li>Each fourball gets its own scoring link to enter scores — you share these around to whoever's playing.</li>
           <li>A signed-in player who opens a marker-scored round can tap their own name to also track their personal scorecard, without taking over the whole group.</li>
-          <li>For a tournament, there's one spectator link for the whole event's combined leaderboard.</li>
+          <li>For a tournament, there's one leaderboard link (and QR code) for the whole event's combined standings.</li>
           <li>Only the organiser can edit details or delete the tournament.</li>
         </ul>
       </div>
@@ -7382,6 +7427,11 @@ document.addEventListener("click", (e) => {
   }
   if (e.target.closest("#drawerScheduleLink")){
     switchScorerTab("schedule");
+    return;
+  }
+  const leaderboardLinkBtn = e.target.closest("#drawerLeaderboardLink");
+  if (leaderboardLinkBtn){
+    openLeaderboardLinkModal(leaderboardLinkBtn.dataset.competition);
     return;
   }
   const swatch = e.target.closest(".pf-swatch[data-for]");
