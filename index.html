@@ -5991,7 +5991,7 @@ function buildBetterballBoard(bundle, detail){
       <tr><td class="name-col team-a">Team A</td><td>${thruA}</td><td>${thruA ? totalA : "-"}</td><td>${shotsA || "-"}</td></tr>
       <tr><td class="name-col team-b">Team B</td><td>${thruB}</td><td>${thruB ? totalB : "-"}</td><td>${shotsB || "-"}</td></tr>
     </table>
-    <div class="team-scorecard-link" data-betterball-link="1" role="button" tabindex="0">View full scorecard</div>
+    <div class="team-scorecard-link" data-betterball-link="1" data-round="${bundle.round.id}" role="button" tabindex="0">View full scorecard</div>
   </div>`;
 }
 
@@ -6088,7 +6088,7 @@ function buildAllianceBoard(bundle, detail){
   <div class="card">
     <strong>Alliance</strong> <span class="muted">— best ${n} of ${players.length} net-stableford scores per hole</span>
     <p style="font-size:1.1rem;margin:10px 0 4px;">${thru ? total + " points" : "Not started"} <span class="muted" style="font-size:.85rem;">(thru ${thru})</span></p>
-    <div class="team-scorecard-link" role="button" tabindex="0">Fourball: ${players.map(p=>escapeHtml(p.name)).join(", ")} — view full scorecard</div>
+    <div class="team-scorecard-link" data-round="${bundle.round.id}" role="button" tabindex="0">Fourball: ${players.map(p=>escapeHtml(p.name)).join(", ")} — view full scorecard</div>
   </div>`;
 }
 
@@ -7587,6 +7587,27 @@ function openBestTeamScorecard(bundle, team){
 }
 
 
+// Every leaderboard tap (a player, a match, a pairing, a team scorecard link) has to open the
+// scorecard of the right fourball. The bundles on screen depend on the page: the competition and
+// standings pages hold every fourball in competitionBundlesForLinks; a scoring screen or the
+// spectator view holds its own round in currentBundle plus the other fourballs in siblingBundles
+// (which feed the competition-wide leaderboard shown there). Looking only in the first list meant
+// other fourballs' scorecards could not be opened from those leaderboards, and links without a
+// round id opened whichever fourball happened to be in currentBundle.
+function pageBundles(){
+  if (document.getElementById("competitionBody") || document.getElementById("standingsBody")) return competitionBundlesForLinks;
+  return [currentBundle, ...siblingBundles].filter(b => b && b.round);
+}
+function bundleForRound(roundId){ return pageBundles().find(b => b.round.id === roundId) || null; }
+function bundleForPlayer(playerId){ return pageBundles().find(b => b.players.some(p => p.id === playerId)) || null; }
+// Runs an open*Scorecard() function (which read the global currentBundle) against a given fourball,
+// then puts currentBundle back so nothing else on the page is affected.
+function withBundle(bundle, fn){
+  if (!bundle) return;
+  const prev = currentBundle;
+  currentBundle = bundle;
+  try{ fn(); } finally { currentBundle = prev; }
+}
 let competitionBundlesForLinks = [];   // set by renderCompetition/renderStandings so player links on a
                                         // combined leaderboard open the right fourball's scorecard
 function closeAppDrawerUI(){
@@ -7662,10 +7683,7 @@ document.addEventListener("click", (e) => {
     // Competition/standings pages keep their live bundles in competitionBundlesForLinks; the
     // scorer and spectator pages keep theirs in currentBundle.
     const el = matchRow || teamRow;
-    const onCompPage = document.getElementById("competitionBody") || document.getElementById("standingsBody");
-    const bundle = onCompPage
-      ? competitionBundlesForLinks.find(b => b.round.id === el.dataset.round)
-      : currentBundle;
+    const bundle = bundleForRound(el.dataset.round) || currentBundle;
     if (bundle){
       if (matchRow) openMatchScorecard(bundle, matchRow.dataset.match);
       else openBestTeamScorecard(bundle, teamRow.dataset.bestteam);
@@ -7674,19 +7692,18 @@ document.addEventListener("click", (e) => {
   }
   const link = e.target.closest(".player-name-link");
   if (link){
-    if (link.dataset.round){
-      const b = competitionBundlesForLinks.find(x => x.round.id === link.dataset.round);
-      if (b) currentBundle = b;
-    }
-    openScorecard(link.dataset.player);
+    // Player ids are unique across fourballs, so the player alone finds the right fourball even
+    // when the link carries no round id (most per-fourball boards don't).
+    const b = (link.dataset.round && bundleForRound(link.dataset.round)) || bundleForPlayer(link.dataset.player) || currentBundle;
+    withBundle(b, () => openScorecard(link.dataset.player));
     return;
   }
   const standingsLink = e.target.closest("[data-standings-link]");
   if (standingsLink){ location.hash = `#/standings/${standingsLink.dataset.standingsLink}`; return; }
   const betterballLink = e.target.closest("[data-betterball-link]");
-  if (betterballLink){ openBetterballScorecard(); return; }
+  if (betterballLink){ withBundle(bundleForRound(betterballLink.dataset.round) || currentBundle, openBetterballScorecard); return; }
   const teamLink = e.target.closest(".team-scorecard-link");
-  if (teamLink){ openTeamScorecard(); }
+  if (teamLink){ withBundle(bundleForRound(teamLink.dataset.round) || currentBundle, openTeamScorecard); }
 });
 
 // Makes every element marked role="button" tabindex="0" (the many custom clickable rows
