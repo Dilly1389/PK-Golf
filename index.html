@@ -142,6 +142,7 @@
   .status-down{color:var(--danger);font-weight:700;}
   .status-all-sq{color:var(--muted);font-weight:700;}
   .leader-row{font-weight:700;background:var(--gold-dim);}
+  .pos-col{width:2rem;min-width:2rem;padding-left:4px;padding-right:2px;text-align:center;color:var(--muted);font-weight:700;white-space:nowrap;}
   .top-bar{display:flex;align-items:center;gap:10px;margin-bottom:6px;}
   .header-status-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;}
   .badge-live{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;font-weight:600;color:var(--gold);padding:4px 2px;}
@@ -5798,6 +5799,21 @@ function totalsFor(players, holes, detail, field){
   return totals;
 }
 
+// Place numbers for a leaderboard ("1", "T2", ...): equal scores share a place and get a T. The place is
+// 1 + the number of rows strictly better, so it does not depend on how the table was sorted. Rows with no
+// score yet show "-". asc = lower is better.
+function rankLabels(rows, valueFn, hasFn, asc){
+  return rows.map(r => {
+    if (!hasFn(r)) return "-";
+    const v = valueFn(r);
+    const better = rows.filter(o => hasFn(o) && (asc ? valueFn(o) < v : valueFn(o) > v)).length;
+    const tied = rows.filter(o => hasFn(o) && valueFn(o) === v).length > 1;
+    return (tied ? "T" : "") + (better + 1);
+  });
+}
+function posHead(){ return `<th class="pos-col">#</th>`; }
+function posCell(label){ return `<td class="pos-col">${label}</td>`; }
+
 function playerLink(p, roundId){
   return `<span class="player-name-link" data-player="${p.id}"${roundId ? ` data-round="${roundId}"` : ""} role="button" tabindex="0">${escapeHtml(p.name)}</span><span class="muted" style="font-size:.72rem;font-weight:400;"> (${p.playingHandicap})</span>`;
 }
@@ -5807,14 +5823,16 @@ function buildStrokeBoard(players, holes, detail){
   const net = totalsFor(players, holes, detail, "net");
   const rows = players.map(p => ({ p, g: gross[p.id], n: net[p.id] }))
     .sort((a,b) => (a.n.count ? a.n.sum : 999) - (b.n.count ? b.n.sum : 999));
+  const pos = rankLabels(rows, r => r.n.sum, r => r.n.count > 0, true);
 
   return `
   <div class="card">
     <strong>Stroke play</strong> <span class="muted">— gross / net</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Player</th><th>Thru</th><th>Gross</th><th>Net</th><th>Net vs par</th></tr>
-      ${rows.map(r => `
+      <tr>${posHead()}<th class="name-col">Player</th><th>Thru</th><th>Gross</th><th>Net</th><th>Net vs par</th></tr>
+      ${rows.map((r,i) => `
         <tr>
+          ${posCell(pos[i])}
           <td class="name-col">${playerLink(r.p)}</td>
           <td>${r.g.count}</td>
           <td>${r.g.count ? r.g.sum : "-"}</td>
@@ -5829,13 +5847,15 @@ function buildStablefordBoard(players, holes, detail){
   const pts = totalsFor(players, holes, detail, "pts");
   const gross = totalsFor(players, holes, detail, "gross");
   const rows = players.map(p => ({ p, s: pts[p.id], g: gross[p.id] })).sort((a,b) => b.s.sum - a.s.sum);
+  const pos = rankLabels(rows, r => r.s.sum, r => r.s.count > 0, false);
   return `
   <div class="card">
     <strong>Stableford</strong> <span class="muted">— points, higher is better</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Player</th><th>Thru</th><th>Points</th><th>Total shots</th></tr>
+      <tr>${posHead()}<th class="name-col">Player</th><th>Thru</th><th>Points</th><th>Total shots</th></tr>
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.s.count ? 'leader-row' : ''}">
+          ${posCell(pos[i])}
           <td class="name-col">${playerLink(r.p)}</td>
           <td>${r.s.count}</td>
           <td>${r.s.count ? r.s.sum : "-"}</td>
@@ -5927,15 +5947,17 @@ function buildMatchPlay3Board(bundle, detail){
   const gross = totalsFor(players, holes, detail, "gross");
   const rows = players.map(p => ({ p, pts: points[p.id], g: gross[p.id] }))
     .sort((a,b) => b.pts.sum - a.pts.sum);
+  const pos = rankLabels(rows, r => r.pts.sum, r => r.pts.thru > 0, false);
 
   return `
   <div class="card">
     <strong>3-way match play</strong>
     <span class="muted">— net score wins the hole: 2 pts outright, 1 pt each on a tie for best, 1 pt each if all square</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Player</th><th>Thru</th><th>Points</th><th>Total shots</th></tr>
+      <tr>${posHead()}<th class="name-col">Player</th><th>Thru</th><th>Points</th><th>Total shots</th></tr>
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.pts.thru ? 'leader-row' : ''}">
+          ${posCell(pos[i])}
           <td class="name-col">${playerLink(r.p)}</td>
           <td>${r.pts.thru}</td>
           <td>${r.pts.thru ? r.pts.sum : "-"}</td>
@@ -6017,8 +6039,10 @@ function buildBetterballContributionBoard(bundle, detail){
     return { rows, thru };
   }
   function rowsHtml(group, teamClass){
+    const pos = rankLabels(group.rows, r => r.contributed, r => r.contributed > 0, false);   // ranked within the team
     return group.rows.map((r,i) => `
       <tr class="${i===0 && r.contributed>0 ? 'leader-row' : ''}">
+        ${posCell(pos[i])}
         <td class="name-col ${teamClass}">${playerLink(r.p)}</td>
         <td>${r.contributed}</td>
         ${hasScrambleDrive ? `<td>${r.drives}</td>` : ""}
@@ -6033,7 +6057,7 @@ function buildBetterballContributionBoard(bundle, detail){
   <div class="card">
     <strong>Contribution</strong> <span class="muted">— holes each player's score was the clear one that counted for their pair${hasScrambleDrive ? ", plus whose tee shot the pair played from" : ""}</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Player</th><th>Contributed</th>${hasScrambleDrive ? `<th>Drives</th>` : ""}<th>Thru</th><th>%</th></tr>
+      <tr>${posHead()}<th class="name-col">Player</th><th>Contributed</th>${hasScrambleDrive ? `<th>Drives</th>` : ""}<th>Thru</th><th>%</th></tr>
       ${rowsHtml(a, "team-a")}
       ${rowsHtml(b, "team-b")}
     </table>
@@ -6108,13 +6132,15 @@ function buildAllianceContributionBoard(bundle, detail){
       drives: hasScrambleDrive ? (bundle.scrambleDrives || []).filter(s => s.playerId === p.id).length : 0
     }))
     .sort((a,b) => b.contributed - a.contributed);
+  const pos = rankLabels(rows, r => r.contributed, r => r.contributed > 0, false);
   return `
   <div class="card">
     <strong>Contribution</strong> <span class="muted">— holes each player's score clearly counted toward the team total (best ${n} of ${players.length})${hasScrambleDrive ? ", plus whose tee shot the team played from" : ""}</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Player</th><th>Contributed</th>${hasScrambleDrive ? `<th>Drives</th>` : ""}<th>Thru</th><th>%</th></tr>
+      <tr>${posHead()}<th class="name-col">Player</th><th>Contributed</th>${hasScrambleDrive ? `<th>Drives</th>` : ""}<th>Thru</th><th>%</th></tr>
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.contributed>0 ? 'leader-row' : ''}">
+          ${posCell(pos[i])}
           <td class="name-col">${playerLink(r.p)}</td>
           <td>${r.contributed}</td>
           ${hasScrambleDrive ? `<td>${r.drives}</td>` : ""}
@@ -6143,14 +6169,16 @@ function buildBBBBoard(bundle, detail){
     const t = totals[p.id];
     return { p, total: t.bingo + t.bango + t.bongo, t, g: gross[p.id] };
   }).sort((a,b) => b.total - a.total);
+  const pos = rankLabels(rows, r => r.total, r => r.total > 0, false);
 
   return `
   <div class="card">
     <strong>Bingo Bango Bongo</strong> <span class="muted">— 1 point each for first on green, closest once all on, first to hole out</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Player</th><th>Bingo</th><th>Bango</th><th>Bongo</th><th>Total</th><th>Total shots</th></tr>
+      <tr>${posHead()}<th class="name-col">Player</th><th>Bingo</th><th>Bango</th><th>Bongo</th><th>Total</th><th>Total shots</th></tr>
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.total>0 ? 'leader-row' : ''}">
+          ${posCell(pos[i])}
           <td class="name-col">${playerLink(r.p)}</td>
           <td>${r.t.bingo}</td>
           <td>${r.t.bango}</td>
@@ -6190,13 +6218,15 @@ function buildCombinedIndividualBoard(bundles, field, opts){
     if (!b.count) return -1;
     return opts.sortAsc ? (a.sum - b.sum) : (b.sum - a.sum);
   });
+  const pos = rankLabels(rows, r => r.sum, r => r.count > 0, !!opts.sortAsc);
   return `
   <div class="card">
     <strong>${opts.title}</strong> <span class="muted">— combined leaderboard, all fourballs</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Player</th><th>Fourball</th><th>Thru</th><th>${opts.unitLabel}</th>${showVsPar ? "<th>Net vs par</th>" : ""}<th>Total shots</th></tr>
+      <tr>${posHead()}<th class="name-col">Player</th><th>Fourball</th><th>Thru</th><th>${opts.unitLabel}</th>${showVsPar ? "<th>Net vs par</th>" : ""}<th>Total shots</th></tr>
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.count ? 'leader-row' : ''}">
+          ${posCell(pos[i])}
           <td class="name-col">${playerLink(r.p, r.roundId)}</td>
           <td class="muted">${r.fourballLabel}</td>
           <td>${r.count}</td>
@@ -6224,13 +6254,15 @@ function buildCombinedBBBBoard(bundles){
     });
   });
   rows.sort((a,b) => b.total - a.total);
+  const pos = rankLabels(rows, r => r.total, r => r.total > 0, false);
   return `
   <div class="card">
     <strong>Bingo Bango Bongo</strong> <span class="muted">— combined leaderboard, all fourballs</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Player</th><th>Fourball</th><th>Bingo</th><th>Bango</th><th>Bongo</th><th>Total</th><th>Total shots</th></tr>
+      <tr>${posHead()}<th class="name-col">Player</th><th>Fourball</th><th>Bingo</th><th>Bango</th><th>Bongo</th><th>Total</th><th>Total shots</th></tr>
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.total>0 ? 'leader-row' : ''}">
+          ${posCell(pos[i])}
           <td class="name-col">${playerLink(r.p, r.roundId)}</td>
           <td class="muted">${r.fourballLabel}</td>
           <td>${r.t.bingo}</td>
@@ -6251,14 +6283,16 @@ function buildCombinedAllianceBoard(bundles){
     const total = data.reduce((a,d) => a + (d.teamPts || 0), 0);
     return { bundle, thru, total };
   }).sort((a,b) => b.total - a.total);
+  const pos = rankLabels(rows, r => r.total, r => r.thru > 0, false);
 
   return `
   <div class="card">
     <strong>Alliance</strong> <span class="muted">— fourballs ranked against each other</span>
     <table style="margin-top:8px;">
-      <tr><th class="name-col">Fourball</th><th>Players</th><th>Thru</th><th>Points</th></tr>
+      <tr>${posHead()}<th class="name-col">Fourball</th><th>Players</th><th>Thru</th><th>Points</th></tr>
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.total>0 ? 'leader-row' : ''}">
+          ${posCell(pos[i])}
           <td class="name-col">${escapeHtml(fourballLabel(r.bundle.round))}</td>
           <td class="muted" style="text-align:left;">${r.bundle.players.map(p=>escapeHtml(p.name)).join(", ")}</td>
           <td>${r.thru}</td>
@@ -6707,6 +6741,8 @@ function buildPiekfynCompetitionBoard(comp, bundles){
   });
   pairRows.sort((a,b) => (!a.count && !b.count) ? 0 : (!a.count ? 1 : (!b.count ? -1 : b.sum - a.sum)));
 
+  const indivPos = rankLabels(indivRows, r => r.sum, r => r.count > 0, false);
+  const pairPos = rankLabels(pairRows, r => r.sum, r => r.count > 0, false);
   const isTab = t => piekfynActiveTab === t ? " active" : "";
 
   // Small LIVE tag while any fourball is being scored; FINAL once every fourball is finished.
@@ -6753,9 +6789,10 @@ function buildPiekfynCompetitionBoard(comp, bundles){
   <div id="pfTabIndividual" class="pf-tab-panel${isTab("individual")}">
     <div class="card">
       <table>
-        <tr><th class="name-col">Player</th><th>Team</th>${isMulti ? "<th>Fourball</th>" : ""}<th>Thru</th><th>Points</th></tr>
+        <tr>${posHead()}<th class="name-col">Player</th><th>Team</th>${isMulti ? "<th>Fourball</th>" : ""}<th>Thru</th><th>Points</th></tr>
         ${indivRows.map((r,i) => `
           <tr class="${i===0 && r.count ? 'leader-row' : ''}">
+            ${posCell(indivPos[i])}
             <td class="name-col">${playerLink(r.p, r.roundId)}</td>
             <td><span class="pf-team-tag" style="${r.team === "A" ? teamSolidStyle(teamAColor) : r.team === "B" ? teamSolidStyle(teamBColor) : ""}">${r.team || "-"}</span></td>
             ${isMulti ? `<td class="muted">${r.fourballLabel}</td>` : ""}
@@ -6769,9 +6806,10 @@ function buildPiekfynCompetitionBoard(comp, bundles){
   <div id="pfTabTeam" class="pf-tab-panel${isTab("team")}">
     <div class="card">
       <table>
-        <tr><th class="name-col">Pairing</th>${isMulti ? "<th>Fourball</th>" : ""}<th>Thru</th><th>Best ball</th></tr>
+        <tr>${posHead()}<th class="name-col">Pairing</th>${isMulti ? "<th>Fourball</th>" : ""}<th>Thru</th><th>Best ball</th></tr>
         ${pairRows.map((r,i) => `
           <tr class="pf-team-row ${i===0 && r.count ? 'leader-row' : ''}" data-bestteam="${r.team}" data-round="${r.roundId}" role="button" tabindex="0" style="cursor:pointer;">
+            ${posCell(pairPos[i])}
             <td class="name-col">${r.label} <span class="pf-team-tag" style="${r.team === "A" ? teamSolidStyle(teamAColor) : teamSolidStyle(teamBColor)}">${r.team}</span> <span class="pf-chev">&rsaquo;</span></td>
             ${isMulti ? `<td class="muted">${r.fourballLabel}</td>` : ""}
             <td>${r.count}</td>
