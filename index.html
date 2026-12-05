@@ -992,8 +992,17 @@ async function uploadAvatarPhoto(uid, file){
   if (!file.type.startsWith("image/")) throw new Error("Please choose an image file.");
   if (file.size > AVATAR_MAX_BYTES) throw new Error("Image is too large (max 5MB).");
   const fileRef = storageRef(storage, `avatars/${uid}`);
-  await uploadBytes(fileRef, file, { contentType: file.type });
-  const url = await getDownloadURL(fileRef);
+  let url;
+  try{
+    await uploadBytes(fileRef, file, { contentType: file.type });
+    url = await getDownloadURL(fileRef);
+  }catch(err){
+    // See the matching comment on the tournament-logo upload - storage/unknown's .message
+    // alone is a dead end, the real cause lives on .customData/.serverResponse_.
+    const detail = (err.customData && (err.customData.serverResponse || err.customData._serverResponse))
+      || err.serverResponse_ || err.serverResponse || "";
+    throw new Error(`Photo upload failed (${err.code || err.message})${detail ? ": " + detail : ""}`);
+  }
   await saveGolferProfile(uid, { photoURL: url });
   return url;
 }
@@ -2236,9 +2245,12 @@ function renderCompetitionsList(){
         const subtitle = mode === "piekfyn" ? `${escapeHtml(c.teamAName) || "Team A"} vs ${escapeHtml(c.teamBName) || "Team B"}` : competitionModeLabel(mode);
         return `
         <div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);${isDeleted ? "opacity:.6;" : ""}">
-          <div class="comp-item" data-comp="${c.id}" role="button" tabindex="0" style="cursor:${isDeleted ? "default" : "pointer"};flex:1;">
-            <strong>${escapeHtml(c.name)}</strong>
-            <div class="muted" style="font-size:.78rem;">${subtitle} · ${c.fourballCount} fourball${c.fourballCount>1?"s":""}${c.courseName ? " · " + escapeHtml(c.courseName) : ""}</div>
+          <div class="comp-item" data-comp="${c.id}" role="button" tabindex="0" style="cursor:${isDeleted ? "default" : "pointer"};flex:1;display:flex;align-items:center;gap:10px;">
+            ${compLogoImgHtml(c.logoURL, 32)}
+            <div>
+              <strong>${escapeHtml(c.name)}</strong>
+              <div class="muted" style="font-size:.78rem;">${subtitle} · ${c.fourballCount} fourball${c.fourballCount>1?"s":""}${c.courseName ? " · " + escapeHtml(c.courseName) : ""}</div>
+            </div>
           </div>
           ${isDeleted
             ? `<button class="ghost restore-comp-item" data-comp="${c.id}" style="font-size:.75rem;padding:4px 10px;">Restore</button>`
@@ -3336,8 +3348,19 @@ async function createCompetition(cfg){
   if (tournamentLogoFile){
     const path = `tournament-logos/${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const fileRef = storageRef(storage, path);
-    await uploadBytes(fileRef, tournamentLogoFile, { contentType: tournamentLogoFile.type });
-    logoURL = await getDownloadURL(fileRef);
+    try{
+      await uploadBytes(fileRef, tournamentLogoFile, { contentType: tournamentLogoFile.type });
+      logoURL = await getDownloadURL(fileRef);
+    }catch(err){
+      // storage/unknown's own .message is a generic "inspect the server response" dead end -
+      // the actual cause (almost always a CORS preflight rejection, since Storage Rules
+      // failures normally surface as storage/unauthorized instead) is on .customData or
+      // .serverResponse_, which the SDK doesn't fold into .message. Surfacing it here turns
+      // "mystery upload failure" into something actually debuggable from the error shown.
+      const detail = (err.customData && (err.customData.serverResponse || err.customData._serverResponse))
+        || err.serverResponse_ || err.serverResponse || "";
+      throw new Error(`Tournament logo upload failed (${err.code || err.message})${detail ? ": " + detail : ""} — the round itself hasn't been created yet; remove the logo and try again, or try without one.`);
+    }
   }
   tournamentLogoFile = null;
 
@@ -5514,7 +5537,7 @@ async function renderCompetition(competitionId){
 
   function renderBody(){
     document.getElementById("competitionBody").innerHTML =
-      buildCompetitionBody(comp, mode, bundles) + buildFourballLinksHtml(bundles);
+      buildCompetitionBody(comp, mode, bundles) + buildFourballLinksHtml(bundles, comp.logoURL);
     document.querySelectorAll(".copy-link-btn").forEach(btn => {
       btn.onclick = () => navigator.clipboard.writeText(btn.dataset.url);
     });
@@ -5588,7 +5611,9 @@ async function renderStandings(competitionId){
     subtitle,
     badge: "live",
     route: null,
-    bodyHtml: `<div id="standingsBody"><p class="muted">Loading…</p></div>`,
+    bodyHtml: `
+    ${comp.logoURL ? `<div style="text-align:center;margin-bottom:14px;">${compLogoImgHtml(comp.logoURL, 72)}</div>` : ""}
+    <div id="standingsBody"><p class="muted">Loading…</p></div>`,
   });
   renderBody();
 
@@ -6154,6 +6179,13 @@ function buildPerFourballBoards(bundles, builderFn){
     ${builderFn(bundle)}`).join("");
 }
 
+// Shared everywhere a competition's logo shows up (Competitions list, the standings/competition
+// pages, the leaderboard link card) - "" when none was uploaded, so every call site can just
+// splice this in without its own null check.
+function compLogoImgHtml(logoURL, size){
+  if (!logoURL) return "";
+  return `<img src="${logoURL}" alt="" width="${size}" height="${size}" style="border-radius:8px;object-fit:cover;flex:0 0 auto;">`;
+}
 // api.qrserver.com - free, no key, no new library (same approach already noted in TODO.md).
 // Just an <img> pointed at a public QR-generation endpoint; nothing from this app is sent to
 // it beyond the link itself, which is already meant to be shared with anyone who scans it.
@@ -6161,7 +6193,7 @@ function qrCodeImgHtml(url, size){
   const src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(url)}`;
   return `<img src="${src}" width="${size}" height="${size}" alt="QR code" loading="lazy" style="border-radius:8px;border:1px solid var(--line);">`;
 }
-function buildFourballLinksHtml(bundles){
+function buildFourballLinksHtml(bundles, logoURL){
   // One leaderboard QR for the whole competition, not one per fourball - every fourball's own
   // board already shows the same full combined standings (see buildPiekfynRoundBoard /
   // buildBoardsHtml's "Full leaderboard"), so a QR per fourball was just the same leaderboard
@@ -6175,6 +6207,7 @@ function buildFourballLinksHtml(bundles){
   const boardUrl = competitionId ? location.origin + location.pathname + `#/standings/${competitionId}` : null;
   const leaderboardHtml = boardUrl ? `
   <div class="card" style="text-align:center;">
+    ${logoURL ? `<div style="margin-bottom:8px;">${compLogoImgHtml(logoURL, 56)}</div>` : ""}
     <strong>Leaderboard</strong>
     <div class="link-box" style="text-align:left;">
       <span class="muted">Leaderboard link:</span>
