@@ -4263,11 +4263,16 @@ function renderMarkOthers(){
   if (!hole){ tab.innerHTML = ""; return; }
   const chipOffsets = [-2,-1,0,1,2,3];
   tab.innerHTML = `
-    <p class="muted" style="font-size:.8rem;margin:0 0 10px;">Hole ${hole.holeNumber} &middot; Par ${hole.par} &middot; S.I. ${hole.strokeIndex} &mdash; same hole as your own screen.</p>
+    <p class="muted" style="font-size:.8rem;margin:0 0 10px;">Hole ${hole.holeNumber} &middot; Par ${hole.par} &middot; S.I. ${hole.strokeIndex}${hole.yards ? ` &middot; ${scoringYardage(hole.yards).value} ${scoringYardage(hole.yards).unit} to middle` : ""} &mdash; same hole as your own screen.</p>
     ${others.map(p => {
       const existing = scorerData.scores.find(s => s.playerId === p.id && s.holeNumber === scorerHole);
       const sel = existing ? existing.grossStrokes : null;
       const sr = strokesReceived(p.playingHandicap, hole.strokeIndex);
+      let total = 0, thru = 0;
+      scorerData.holes.forEach(h => {
+        const s = scorerData.scores.find(sc => sc.playerId === p.id && sc.holeNumber === h.holeNumber);
+        if (s && s.grossStrokes != null){ total += s.grossStrokes; thru++; }
+      });
       const chipsHtml = chipOffsets.map(off => {
         const val = Math.max(1, hole.par + off);
         const isActive = sel === val;
@@ -4277,8 +4282,11 @@ function renderMarkOthers(){
           <div class="pts">${pts} pt${pts===1?'':'s'}</div></div>`;
       }).join("");
       return `<div class="card">
-        <strong>${escapeHtml(p.name)}</strong>
-        <div class="solo-chip-row" style="margin-top:8px;">${chipsHtml}</div>
+        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+          <strong>${escapeHtml(p.name)}</strong>
+          <span class="muted">hcp ${p.playingHandicap}${p.team ? " · team "+p.team : ""} · thru ${thru}: ${thru ? total : "-"}</span>
+        </div>
+        <div class="solo-chip-row">${chipsHtml}</div>
       </div>`;
     }).join("")}
     ${others.length === 0 ? `<p class="muted">No other players in this round.</p>` : ""}
