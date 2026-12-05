@@ -2928,7 +2928,7 @@ function renderNewRound(){
 
     // Remember anything already typed, accumulating across every change — so a fourball's
     // details survive even if the count is shrunk past it and later grown back to it again.
-    playersBox.querySelectorAll("input.p-name, input.p-hcp, select.p-team, select.p-friend, input.fb-tee-time, select.fb-starting-hole").forEach(el => {
+    playersBox.querySelectorAll("input.p-name, input.p-hcp, select.p-team, select.p-friend, input.fb-tee-time, select.fb-starting-hole, input.fb-number, input.fb-name").forEach(el => {
       if (el.value) playerFieldMemory[el.id] = el.value;
     });
 
@@ -2939,8 +2939,21 @@ function renderNewRound(){
 
     // Fourball 1's tee time and starting hole are the fields up in Round details, above; every
     // other fourball gets its own here, since tournaments commonly stagger tee-off times (and,
-    // on a shotgun start, starting holes) between groups.
-    const teeTimeField = (fb) => fb === 1 ? "" : `
+    // on a shotgun start, starting holes) between groups. The number/name pair is shown for every
+    // fourball including 1, though - the default sequential number doesn't always match a real
+    // club's own draw sheet, and it needs to be settable from the start, not just after creation.
+    const fbNumberNameField = (fb) => `
+      <div class="row" style="gap:12px;margin-bottom:8px;">
+        <div style="max-width:100px;">
+          <label>Fourball ${fb}'s number</label>
+          <input type="number" class="fb-number" id="fb${fb}-number" min="1" value="${fb}">
+        </div>
+        <div style="flex:1;">
+          <label>Fourball ${fb}'s name (optional)</label>
+          <input type="text" class="fb-name" id="fb${fb}-name" placeholder="e.g. Prize winners">
+        </div>
+      </div>`;
+    const teeTimeField = (fb) => (fourballCount > 1 ? fbNumberNameField(fb) : "") + (fb === 1 ? "" : `
       <div class="row" style="gap:12px;margin-bottom:8px;">
         <div style="max-width:220px;">
           <label>Fourball ${fb} tee time</label>
@@ -2950,7 +2963,7 @@ function renderNewRound(){
           <label>Fourball ${fb} starting hole</label>
           <select class="fb-starting-hole" id="fb${fb}-startingHole">${startingHoleOptions(1)}</select>
         </div>
-      </div>`;
+      </div>`);
 
     const oneFourballHtml = (fb) => teeTimeField(fb) + playerSlots.map(i => `
       <div class="grid-2" style="margin-bottom:8px;">
@@ -3190,6 +3203,15 @@ function readPlayersForFourball(fb, playerCount){
   });
 }
 
+function readNameForFourball(fb){
+  const el = document.getElementById(`fb${fb}-name`);
+  return el ? el.value.trim() : "";
+}
+function readNumberForFourball(fb){
+  const el = document.getElementById(`fb${fb}-number`);
+  const n = el ? parseInt(el.value, 10) : NaN;
+  return (Number.isFinite(n) && n > 0) ? n : fb;
+}
 function readTeeTimeForFourball(fb){
   const el = document.getElementById(fb === 1 ? "teeTime" : `fb${fb}-teeTime`);
   return el ? el.value.trim() : "";
@@ -3290,9 +3312,11 @@ async function createRound(){
       const playersByFourball = Array.from({length: fourballCount}, (_, idx) => readPlayersForFourball(idx + 1, playerCount));
       const teeTimesByFourball = Array.from({length: fourballCount}, (_, idx) => readTeeTimeForFourball(idx + 1));
       const startingHolesByFourball = Array.from({length: fourballCount}, (_, idx) => readStartingHoleForFourball(idx + 1));
+      const numbersByFourball = Array.from({length: fourballCount}, (_, idx) => readNumberForFourball(idx + 1));
+      const namesByFourball = Array.from({length: fourballCount}, (_, idx) => readNameForFourball(idx + 1));
       await createCompetition({
         roundName, courseName, roundDate, teeBox, modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
-        teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, startingHolesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
+        teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, startingHolesByFourball, numbersByFourball, namesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
       });
       return;
     }
@@ -3334,10 +3358,18 @@ function defaultPairsFor(players){
   return [{a:teamA[0].sortOrder,b:teamB[0].sortOrder},{a:teamA[1].sortOrder,b:teamB[1].sortOrder}];
 }
 
+// Every place a fourball gets labelled ("Fourball N" in the switcher, boards, scoring links,
+// etc.) goes through here, so the organiser's own custom number/name (set at creation or
+// edited later via Round settings) actually shows up everywhere instead of just some of them.
+function fourballLabel(round){
+  const num = `Fourball ${(round && round.fourballIndex) || "?"}`;
+  return (round && round.fourballName) ? `${num} · ${round.fourballName}` : num;
+}
+
 async function createCompetition(cfg){
   const {
     roundName, courseName, roundDate, teeBox, modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
-    teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, startingHolesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
+    teamAName, teamBName, teamColorStyle, teamAColor, teamBColor, piekfynPairs, piekfynPairsByFourball, playersByFourball, teeTimesByFourball, startingHolesByFourball, numbersByFourball, namesByFourball, holes, fourballCount, creatorIsPlaying, ratingSlope, scoringMode, markOthersEnabled
   } = cfg;
   const isPiekfyn = modes.includes("piekfyn");
 
@@ -3374,14 +3406,16 @@ async function createCompetition(cfg){
 
   for (let fb = 1; fb <= fourballCount; fb++){
     const spectatorCode = Math.random().toString(36).slice(2,8);
+    const fourballIndex = (numbersByFourball && numbersByFourball[fb - 1]) || fb;
+    const fourballName = (namesByFourball && namesByFourball[fb - 1]) || null;
     const roundRef = await addDoc(collection(db, "golf_rounds"), {
-      name: `${roundName} — Fourball ${fb}`, courseName, roundDate, teeTime: teeTimesByFourball[fb - 1] || "", startingHole: (startingHolesByFourball && startingHolesByFourball[fb - 1]) || 1, teeBox,
+      name: `${roundName} — Fourball ${fourballIndex}${fourballName ? " · " + fourballName : ""}`, courseName, roundDate, teeTime: teeTimesByFourball[fb - 1] || "", startingHole: (startingHolesByFourball && startingHolesByFourball[fb - 1]) || 1, teeBox,
       gameModes: modes, allianceCount, scrambleDrive, scrambleDriveParTypes,
       teamAName: isPiekfyn ? teamAName : null, teamBName: isPiekfyn ? teamBName : null,
       teamColorStyle: isPiekfyn ? teamColorStyle : null,
       teamAColor: isPiekfyn ? teamAColor : null, teamBColor: isPiekfyn ? teamBColor : null,
       piekfynPairs: isPiekfyn ? ((piekfynPairsByFourball && piekfynPairsByFourball[fb - 1]) || defaultPairsFor(playersByFourball[fb - 1])) : null,
-      spectatorCode, competitionId: compRef.id, fourballIndex: fb, ownerUid: currentUser ? currentUser.uid : null, creatorIsPlaying, scoringMode, markOthersEnabled,
+      spectatorCode, competitionId: compRef.id, fourballIndex, fourballName, ownerUid: currentUser ? currentUser.uid : null, creatorIsPlaying, scoringMode, markOthersEnabled,
       status: "active", deleted: false, startedAt: null, finishedAt: null, createdAt: serverTimestamp()
     });
 
@@ -4151,6 +4185,19 @@ function buildScheduleEditHtml(bundle){
         <label>Starting hole</label>
         <select id="editStartingHole">${startingHoleOptions(round.startingHole || 1)}</select>
       </div>
+      ${round.competitionId ? `
+      <div class="row" style="gap:12px;margin-top:8px;">
+        <div style="max-width:100px;">
+          <label>Fourball number</label>
+          <input type="number" id="editFourballIndex" min="1" value="${round.fourballIndex || 1}">
+        </div>
+        <div style="flex:1;">
+          <label>Fourball name (optional)</label>
+          <input type="text" id="editFourballName" value="${escapeHtml(round.fourballName || "")}" placeholder="e.g. Prize winners">
+        </div>
+      </div>
+      <p class="muted" style="font-size:.78rem;margin:4px 0 0;">Shown as "${escapeHtml(fourballLabel(round))}" on the leaderboard and scoring links.</p>
+      ` : ""}
       <label style="margin-top:14px;">Are you playing?</label>
       <div class="row" style="gap:18px;">
         <label class="row" style="gap:6px;"><input type="radio" name="editCreatorRole" value="playing" ${round.creatorIsPlaying !== false ? "checked" : ""}> I'm playing</label>
@@ -4222,6 +4269,17 @@ async function saveSchedule(){
   }));
 
   const updates = { courseName, roundDate, teeTime, startingHole, teeBox, creatorIsPlaying };
+  if (scorerData.round.competitionId){
+    const fbIndexEl = document.getElementById("editFourballIndex");
+    const fbNameEl = document.getElementById("editFourballName");
+    if (fbIndexEl) updates.fourballIndex = parseInt(fbIndexEl.value, 10) || scorerData.round.fourballIndex || 1;
+    if (fbNameEl) updates.fourballName = fbNameEl.value.trim() || null;
+    // Keeps the round's own .name (shown as the scoring header's subtitle, and in History) in
+    // step with the fourball number/name just edited above, instead of going stale until the
+    // next competition-wide edit happens to touch every round's name again.
+    const baseName = (scorerData.round.name || "").split(" — Fourball ")[0] || scorerData.round.name;
+    updates.name = `${baseName} — ${fourballLabel({ fourballIndex: updates.fourballIndex, fourballName: updates.fourballName })}`;
+  }
   if (scorerData.round.gameModes.includes("alliance")){
     const allianceCountEl = document.getElementById("editAllianceCount");
     if (allianceCountEl) updates.allianceCount = parseInt(allianceCountEl.value, 10);
@@ -5283,7 +5341,7 @@ function renderFourballSwitcher(roundId, routePrefix){
   el.innerHTML = `
     <label style="margin-top:0;">Switch fourball</label>
     <select id="fourballSwitchSelect">
-      ${all.map(b => `<option value="${b.round.id}" ${b.round.id===roundId?"selected":""}>Fourball ${b.round.fourballIndex||"?"} — ${b.players.map(p=>escapeHtml(p.name)).join(", ")}</option>`).join("")}
+      ${all.map(b => `<option value="${b.round.id}" ${b.round.id===roundId?"selected":""}>${escapeHtml(fourballLabel(b.round))} — ${b.players.map(p=>escapeHtml(p.name)).join(", ")}</option>`).join("")}
     </select>`;
   document.getElementById("fourballSwitchSelect").onchange = (e) => {
     const targetId = e.target.value;
@@ -5467,7 +5525,7 @@ async function saveCompetitionEdit(comp, mode, bundles){
     const batch = writeBatch(db);
     batch.update(doc(db, "golf_competitions", comp.id), updates);
     bundles.forEach(b => {
-      const roundUpdates = { courseName, roundDate, teeBox, name: `${name} — Fourball ${b.round.fourballIndex}` };
+      const roundUpdates = { courseName, roundDate, teeBox, name: `${name} — ${fourballLabel(b.round)}` };
       if (mode === "piekfyn"){
         roundUpdates.teamAName = updates.teamAName; roundUpdates.teamBName = updates.teamBName;
         roundUpdates.teamColorStyle = updates.teamColorStyle;
@@ -6083,7 +6141,7 @@ function buildCombinedIndividualBoard(bundles, field, opts){
     bundle.players.forEach(p => {
       const t = totalsFor([p], bundle.holes, detail, field)[p.id];
       const parThru = bundle.holes.slice(0, t.count).reduce((a,h)=>a+h.par,0);
-      rows.push({ p, roundId: bundle.round.id, fourballLabel: `Fourball ${bundle.round.fourballIndex || "?"}`, count: t.count, sum: t.sum, gross: gross[p.id], vsPar: t.count ? fmtDiff(t.sum - parThru) : null });
+      rows.push({ p, roundId: bundle.round.id, fourballLabel: escapeHtml(fourballLabel(bundle.round)), count: t.count, sum: t.sum, gross: gross[p.id], vsPar: t.count ? fmtDiff(t.sum - parThru) : null });
     });
   });
   rows.sort((a,b) => {
@@ -6122,7 +6180,7 @@ function buildCombinedBBBBoard(bundles){
     const gross = totalsFor(bundle.players, bundle.holes, detail, "gross");
     bundle.players.forEach(p => {
       const t = totals[p.id];
-      rows.push({ p, roundId: bundle.round.id, fourballLabel: `Fourball ${bundle.round.fourballIndex || "?"}`, total: t.bingo + t.bango + t.bongo, t, gross: gross[p.id] });
+      rows.push({ p, roundId: bundle.round.id, fourballLabel: escapeHtml(fourballLabel(bundle.round)), total: t.bingo + t.bango + t.bongo, t, gross: gross[p.id] });
     });
   });
   rows.sort((a,b) => b.total - a.total);
@@ -6161,7 +6219,7 @@ function buildCombinedAllianceBoard(bundles){
       <tr><th class="name-col">Fourball</th><th>Players</th><th>Thru</th><th>Points</th></tr>
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.total>0 ? 'leader-row' : ''}">
-          <td class="name-col">Fourball ${r.bundle.round.fourballIndex || "?"}</td>
+          <td class="name-col">${escapeHtml(fourballLabel(r.bundle.round))}</td>
           <td class="muted" style="text-align:left;">${r.bundle.players.map(p=>escapeHtml(p.name)).join(", ")}</td>
           <td>${r.thru}</td>
           <td>${r.thru ? r.total : "-"}</td>
@@ -6175,7 +6233,7 @@ function buildCombinedAllianceBoard(bundles){
 // each fourball just gets its own board, one after another.
 function buildPerFourballBoards(bundles, builderFn){
   return bundles.map(bundle => `
-    <p class="muted" style="margin:14px 0 4px;font-weight:700;color:var(--ink);">Fourball ${bundle.round.fourballIndex || "?"} <span style="font-weight:400;color:var(--muted);">— ${bundle.players.map(p=>escapeHtml(p.name)).join(", ")}</span></p>
+    <p class="muted" style="margin:14px 0 4px;font-weight:700;color:var(--ink);">${escapeHtml(fourballLabel(bundle.round))} <span style="font-weight:400;color:var(--muted);">— ${bundle.players.map(p=>escapeHtml(p.name)).join(", ")}</span></p>
     ${builderFn(bundle)}`).join("");
 }
 
@@ -6225,7 +6283,7 @@ function buildFourballLinksHtml(bundles, logoURL){
     const scoreUrl = location.origin + location.pathname + `#/play/${bundle.round.id}`;
     return `
     <div class="card">
-      <strong>Fourball ${bundle.round.fourballIndex || "?"}</strong>
+      <strong>${escapeHtml(fourballLabel(bundle.round))}</strong>
       <p class="muted" style="margin:4px 0 8px;">${bundle.players.map(p=>escapeHtml(p.name)).join(", ")}</p>
       <div class="link-box">
         <span class="muted">Scoring link:</span>
@@ -6547,7 +6605,7 @@ function buildPiekfynCompetitionBoard(comp, bundles){
       <details class="card pf-fb-card">
         <summary class="pf-fb-summary">
           <div class="row" style="justify-content:space-between;align-items:baseline;">
-            <strong style="font-size:.92rem;">Fourball ${bundle.round.fourballIndex || idx+1}</strong>
+            <strong style="font-size:.92rem;">${escapeHtml(fourballLabel(bundle.round))}</strong>
             <span class="muted" style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${pts.decidedCount === 3 ? "Final" : (pts.teamMatch.holesPlayed === 0 && !pts.inProgress ? "Not started" : `Thru ${pts.teamMatch.holesPlayed}`)}</span>
           </div>
           <div class="row" style="justify-content:center;align-items:baseline;gap:7px;margin-top:9px;">
@@ -6577,7 +6635,7 @@ function buildPiekfynCompetitionBoard(comp, bundles){
     const detail = computeDetail(bundle);
     const pts = totalsFor(bundle.players, bundle.holes, detail, "pts");
     bundle.players.forEach(p => {
-      indivRows.push({ p, team: p.team, fourballIndex: bundle.round.fourballIndex, roundId: bundle.round.id, count: pts[p.id].count, sum: pts[p.id].sum });
+      indivRows.push({ p, team: p.team, fourballLabel: escapeHtml(fourballLabel(bundle.round)), roundId: bundle.round.id, count: pts[p.id].count, sum: pts[p.id].sum });
     });
   });
   indivRows.sort((a,b) => (!a.count && !b.count) ? 0 : (!a.count ? 1 : (!b.count ? -1 : b.sum - a.sum)));
@@ -6598,7 +6656,7 @@ function buildPiekfynCompetitionBoard(comp, bundles){
         sum += Math.max(...holePts);
       });
       pairRows.push({
-        fourballIndex: bundle.round.fourballIndex,
+        fourballLabel: escapeHtml(fourballLabel(bundle.round)),
         roundId: bundle.round.id,
         team,
         label: teamPlayers.map(p=>escapeHtml(p.name)).join(" & "),
@@ -6660,7 +6718,7 @@ function buildPiekfynCompetitionBoard(comp, bundles){
           <tr class="${i===0 && r.count ? 'leader-row' : ''}">
             <td class="name-col">${playerLink(r.p, r.roundId)}</td>
             <td><span class="pf-team-tag" style="${r.team === "A" ? teamSolidStyle(teamAColor) : r.team === "B" ? teamSolidStyle(teamBColor) : ""}">${r.team || "-"}</span></td>
-            ${isMulti ? `<td class="muted">Fourball ${r.fourballIndex || "?"}</td>` : ""}
+            ${isMulti ? `<td class="muted">${r.fourballLabel}</td>` : ""}
             <td>${r.count}</td>
             <td>${r.count ? r.sum : "-"}</td>
           </tr>`).join("")}
@@ -6675,7 +6733,7 @@ function buildPiekfynCompetitionBoard(comp, bundles){
         ${pairRows.map((r,i) => `
           <tr class="pf-team-row ${i===0 && r.count ? 'leader-row' : ''}" data-bestteam="${r.team}" data-round="${r.roundId}" role="button" tabindex="0" style="cursor:pointer;">
             <td class="name-col">${r.label} <span class="pf-team-tag" style="${r.team === "A" ? teamSolidStyle(teamAColor) : teamSolidStyle(teamBColor)}">${r.team}</span> <span class="pf-chev">&rsaquo;</span></td>
-            ${isMulti ? `<td class="muted">Fourball ${r.fourballIndex || "?"}</td>` : ""}
+            ${isMulti ? `<td class="muted">${r.fourballLabel}</td>` : ""}
             <td>${r.count}</td>
             <td>${r.count ? r.sum : "-"}</td>
           </tr>`).join("")}
