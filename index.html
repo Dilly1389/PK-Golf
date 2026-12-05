@@ -5493,7 +5493,18 @@ function buildCompetitionControlsHtml(comp, isOwner){
     </div>`;
 }
 
-function buildCompetitionEditHtml(comp, mode){
+function buildCompetitionEditHtml(comp, mode, bundles){
+  // One name field per fourball, so the organiser can rename them all in one place (any time,
+  // also once scoring has started) instead of opening each fourball's own Round settings.
+  const sorted = (bundles || []).slice().sort((a,b) => (a.round.fourballIndex||0) - (b.round.fourballIndex||0));
+  const fourballNamesHtml = sorted.length ? `
+      <label style="margin-top:14px;">Fourball names</label>
+      ${sorted.map(b => `
+      <div class="row" style="gap:10px;align-items:center;margin-top:6px;flex-wrap:nowrap;">
+        <span class="muted" style="min-width:84px;font-weight:700;">Fourball ${b.round.fourballIndex || "?"}</span>
+        <input type="text" class="edit-fb-name" data-round="${b.round.id}" value="${escapeHtml(b.round.fourballName || "")}" placeholder="e.g. Prize winners" style="flex:1;min-width:0;">
+      </div>`).join("")}
+      <p class="muted" style="font-size:.75rem;margin-top:6px;">Optional. Shown next to the fourball number on the leaderboard and scoring links. Leave blank for just the number.</p>` : "";
   return `
     <div class="card">
       <label>Name</label>
@@ -5520,6 +5531,7 @@ function buildCompetitionEditHtml(comp, mode){
         <label class="row" style="gap:6px;"><input type="radio" name="editCompTeamColorStyle" value="gradient" ${comp.teamColorStyle !== "flat" ? "checked" : ""}> Jersey fade</label>
         <label class="row" style="gap:6px;"><input type="radio" name="editCompTeamColorStyle" value="flat" ${comp.teamColorStyle === "flat" ? "checked" : ""}> Plain (solid color)</label>
       </div>` : ""}
+      ${fourballNamesHtml}
       <p class="muted" style="font-size:.75rem;margin-top:6px;">Applies to every fourball. Each fourball's own tee time, players and holes can still be changed individually from that fourball's own Schedule tab.</p>
       <div class="row" style="margin-top:12px;">
         <button id="saveCompetitionBtn">Save changes</button>
@@ -5550,7 +5562,10 @@ async function saveCompetitionEdit(comp, mode, bundles){
     const batch = writeBatch(db);
     batch.update(doc(db, "golf_competitions", comp.id), updates);
     bundles.forEach(b => {
-      const roundUpdates = { courseName, roundDate, teeBox, name: `${name} — ${fourballLabel(b.round)}` };
+      // Fourball name typed on this form (if the field is there); the round's own name follows it.
+      const fbNameEl = document.querySelector(`.edit-fb-name[data-round="${b.round.id}"]`);
+      const fourballName = fbNameEl ? (fbNameEl.value.trim() || null) : (b.round.fourballName || null);
+      const roundUpdates = { courseName, roundDate, teeBox, fourballName, name: `${name} — ${fourballLabel({ fourballIndex: b.round.fourballIndex, fourballName })}` };
       if (mode === "piekfyn"){
         roundUpdates.teamAName = updates.teamAName; roundUpdates.teamBName = updates.teamBName;
         roundUpdates.teamColorStyle = updates.teamColorStyle;
@@ -5594,7 +5609,7 @@ async function renderCompetition(competitionId){
   function renderControls(){
     const el = document.getElementById("competitionControls");
     if (!el) return;
-    el.innerHTML = competitionEditMode ? buildCompetitionEditHtml(comp, mode) : buildCompetitionControlsHtml(comp, isOwner);
+    el.innerHTML = competitionEditMode ? buildCompetitionEditHtml(comp, mode, bundles) : buildCompetitionControlsHtml(comp, isOwner);
     if (competitionEditMode){
       document.getElementById("saveCompetitionBtn").onclick = () => saveCompetitionEdit(comp, mode, bundles);
       document.getElementById("cancelCompetitionEditBtn").onclick = () => { competitionEditMode = false; renderControls(); };
