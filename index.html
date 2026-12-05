@@ -4001,6 +4001,10 @@ function buildPiekfynEditSection(bundle){
   if (!round.gameModes.includes("piekfyn")) return "";
   const positions = players.map(p => ({ sortOrder: p.sortOrder, name: p.name, team: p.team }));
   const locked = !!round.competitionId;
+  // The organiser can rename the teams from any fourball of their tournament, at any time (also
+  // once scoring has started) - the new names are applied to the whole tournament on save.
+  // Everyone else, and the colours and matches, stay read-only here.
+  const isOrganiser = !!(currentUser && round.ownerUid && currentUser.uid === round.ownerUid);
   return `
     <details class="nr-panel" id="panelEditPiekfyn">
       <summary>
@@ -4010,11 +4014,17 @@ function buildPiekfynEditSection(bundle){
       </summary>
       <div class="nr-panel-body">
       ${locked ? `
+      ${isOrganiser ? `
+      <p class="muted" style="font-size:.78rem;margin:0 0 10px;">Renaming a team here renames it for the whole tournament - every fourball and the leaderboard. Colours and matches are changed from the Competition page.</p>
+      <div class="grid-2">
+        <div><label>Team A name</label><input type="text" id="editTeamAName" value="${escapeHtml(round.teamAName) || "Team A"}"></div>
+        <div><label>Team B name</label><input type="text" id="editTeamBName" value="${escapeHtml(round.teamBName) || "Team B"}"></div>
+      </div>` : `
       <p class="muted" style="font-size:.78rem;margin:0 0 10px;">Set for the whole tournament by the organiser — edit from the Competition page, not here.</p>
       <div class="grid-2">
         <div><span class="muted">Team A</span><br><strong>${escapeHtml(round.teamAName) || "Team A"}</strong></div>
         <div><span class="muted">Team B</span><br><strong>${escapeHtml(round.teamBName) || "Team B"}</strong></div>
-      </div>
+      </div>`}
       <p style="margin-top:10px;"><span class="muted">Matches:</span><br>${buildPairingSummaryHtml(positions, round.piekfynPairs)}</p>
       ` : `
       <div class="grid-2">
@@ -4240,6 +4250,16 @@ function buildScheduleEditHtml(bundle){
   `;
 }
 
+// Applies a team rename to the competition itself and to every one of its fourball rounds, so the
+// leaderboard, every fourball's scoring screen and the scorecards all show the same names.
+async function renameTournamentTeams(competitionId, teamAName, teamBName){
+  const roundsSnap = await getDocs(query(collection(db, "golf_rounds"), where("competitionId", "==", competitionId)));
+  const batch = writeBatch(db);
+  batch.update(doc(db, "golf_competitions", competitionId), { teamAName, teamBName });
+  roundsSnap.docs.forEach(d => batch.update(d.ref, { teamAName, teamBName }));
+  await batch.commit();
+}
+
 async function saveSchedule(){
   const msg = document.getElementById("scheduleMsg");
   const courseName = document.getElementById("editCourseName").value.trim() || scorerData.round.courseName;
@@ -4269,6 +4289,7 @@ async function saveSchedule(){
   }));
 
   const updates = { courseName, roundDate, teeTime, startingHole, teeBox, creatorIsPlaying };
+  let renameTeamsFor = null;   // set when the organiser renamed the teams on a tournament fourball
   if (scorerData.round.competitionId){
     const fbIndexEl = document.getElementById("editFourballIndex");
     const fbNameEl = document.getElementById("editFourballName");
@@ -4297,6 +4318,9 @@ async function saveSchedule(){
     if (teamAEl && teamBEl){
       updates.teamAName = teamAEl.value.trim() || "Team A";
       updates.teamBName = teamBEl.value.trim() || "Team B";
+      if (scorerData.round.competitionId && (updates.teamAName !== scorerData.round.teamAName || updates.teamBName !== scorerData.round.teamBName)){
+        renameTeamsFor = { competitionId: scorerData.round.competitionId, a: updates.teamAName, b: updates.teamBName };
+      }
     }
     const colorStyleEl = document.querySelector('input[name="editTeamColorStyle"]:checked');
     if (colorStyleEl) updates.teamColorStyle = colorStyleEl.value;
@@ -4319,6 +4343,7 @@ async function saveSchedule(){
     }));
     await batch.commit();
     await saveCourseToDatabase(courseName, holes);
+    if (renameTeamsFor) await renameTournamentTeams(renameTeamsFor.competitionId, renameTeamsFor.a, renameTeamsFor.b);
 
     Object.assign(scorerData.round, updates);
     scorerData.holes = holes;
