@@ -3642,6 +3642,7 @@ async function renderScorer(roundId){
         <button id="nextHole" class="secondary">&rarr;</button>
       </div>
       <div id="entryCard"></div>`)}
+      ${finishRoundRowHtml(finished, needsStart)}
     </div>
 
     ${canMarkOthers() ? `<div id="markOthersTab" style="display:none;"></div>` : ""}
@@ -3649,6 +3650,7 @@ async function renderScorer(roundId){
     <div id="boardsTab" style="display:none;">
       <h2>Leaderboards</h2>
       <div id="boards"></div>
+      ${finishRoundRowHtml(finished, needsStart)}
     </div>
     </div>
   `;
@@ -3665,6 +3667,7 @@ async function renderScorer(roundId){
   }
   const finishBtn = document.getElementById("finishBtn");
   if (finishBtn) finishBtn.onclick = () => { closeScoringDrawer(); finishRound(roundId); };
+  wireFinishRoundButtons(roundId);
   const startRoundBtn = document.getElementById("startRoundBtn");
   if (startRoundBtn) startRoundBtn.onclick = async () => { await startRound(roundId); renderScorer(roundId); };
   if (needsStart) wireHandicapInputs(roundId, ".hcp-edit-input");
@@ -3813,6 +3816,7 @@ async function renderScoringOnly(roundId){
         <button id="nextHole" class="secondary">&rarr;</button>
       </div>
       <div id="entryCard"></div>`)}
+      ${finishRoundRowHtml(finished, needsStart)}
     </div>
 
     ${canMarkOthers() ? `<div id="markOthersTab" style="display:none;"></div>` : ""}
@@ -3820,6 +3824,7 @@ async function renderScoringOnly(roundId){
     <div id="boardsTab" style="display:none;">
       <h2>Leaderboards</h2>
       <div id="boards"></div>
+      ${finishRoundRowHtml(finished, needsStart)}
     </div>
     </div>
   `;
@@ -3836,6 +3841,7 @@ async function renderScoringOnly(roundId){
   }
   const finishBtn = document.getElementById("finishBtn");
   if (finishBtn) finishBtn.onclick = () => { closeScoringDrawer(); finishRound(roundId); };
+  wireFinishRoundButtons(roundId);
   const startRoundBtn = document.getElementById("startRoundBtn");
   if (startRoundBtn) startRoundBtn.onclick = async () => { await startRound(roundId); renderScoringOnly(roundId); };
   if (needsStart) wireHandicapInputs(roundId, ".hcp-edit-input");
@@ -4380,6 +4386,16 @@ async function restoreRound(roundId){
   await updateDoc(doc(db, "golf_rounds", roundId), { deleted: false, deletedAt: null });
   scorerData.round.deleted = false;
   renderScorer(roundId);
+}
+
+// A visible "Finish round" button on the Score and Leaderboards tabs - until now it only lived inside the
+// hamburger "Round menu", which nobody found. Same finishRound() (and confirm) as the menu button.
+function finishRoundRowHtml(finished, needsStart){
+  if (finished || needsStart) return "";
+  return `<div style="margin:18px 0 6px;text-align:center;"><button type="button" class="finish-round-btn secondary" style="color:var(--danger);border-color:var(--danger);">Finish round</button></div>`;
+}
+function wireFinishRoundButtons(roundId){
+  document.querySelectorAll(".finish-round-btn").forEach(b => { b.onclick = () => finishRound(roundId); });
 }
 
 async function finishRound(roundId){
