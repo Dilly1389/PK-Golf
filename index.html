@@ -4428,6 +4428,9 @@ function switchScorerTab(which){
 // tracking, just tap a score) and keyed to the SAME scorerHole as their own solo screen —
 // the whole group is assumed to be playing that hole together in real life. Writes through
 // saveScore(), the exact same path the shared/marking scorer already uses.
+// Per-player "Other score..." stepper state for the Mark others tab (open flag + the value being dialled in),
+// so a score outside Eagle..Triple+ (a 9 on a par 5, say) can be entered for someone else too.
+const markOthersStepper = {};
 function renderMarkOthers(){
   const tab = document.getElementById("markOthersTab");
   if (!tab) return;
@@ -4447,6 +4450,9 @@ function renderMarkOthers(){
         const s = scorerData.scores.find(sc => sc.playerId === p.id && sc.holeNumber === h.holeNumber);
         if (s && s.grossStrokes != null){ total += s.grossStrokes; thru++; }
       });
+      const inChipRange = sel != null && chipOffsets.some(off => Math.max(1, hole.par + off) === sel);
+      const st = markOthersStepper[p.id] || (markOthersStepper[p.id] = { open: false, val: sel ?? hole.par });
+      if (st.hole !== scorerHole){ st.hole = scorerHole; st.val = sel ?? hole.par; st.open = sel != null && !inChipRange; }   // reset when the hole changes
       const chipsHtml = chipOffsets.map(off => {
         const val = Math.max(1, hole.par + off);
         const isActive = sel === val;
@@ -4461,12 +4467,37 @@ function renderMarkOthers(){
           <span class="muted">hcp ${p.playingHandicap}${p.team ? " · team "+p.team : ""} · thru ${thru}: ${thru ? total : "-"}</span>
         </div>
         <div class="solo-chip-row">${chipsHtml}</div>
+        <div class="solo-other-stepper${st.open ? ' open' : ''}">
+          <div class="circ-btn" data-mo-step="-1" data-pid="${p.id}">&minus;</div>
+          <div class="val">${st.val}</div>
+          <div class="circ-btn" data-mo-step="1" data-pid="${p.id}">&plus;</div>
+          <div class="set-btn" data-mo-set="${p.id}">Set</div>
+        </div>
+        <div class="solo-numpad-foot">
+          <span class="solo-other-score-btn" data-mo-toggle="${p.id}">Other score&hellip;</span>
+          <span class="solo-entered-note">${(sel != null && !inChipRange) ? 'Entered: '+sel : ''}</span>
+        </div>
       </div>`;
     }).join("")}
     ${others.length === 0 ? `<p class="muted">No other players in this round.</p>` : ""}
   `;
   tab.querySelectorAll(".solo-np-chip[data-pid]").forEach(el => {
     el.onclick = () => { saveScore(el.dataset.pid, parseInt(el.dataset.s, 10)); renderMarkOthers(); };
+  });
+  tab.querySelectorAll("[data-mo-toggle]").forEach(el => {
+    el.onclick = () => { const st = markOthersStepper[el.dataset.moToggle]; if (st){ st.open = !st.open; renderMarkOthers(); } };
+  });
+  tab.querySelectorAll("[data-mo-step]").forEach(el => {
+    el.onclick = () => {
+      const st = markOthersStepper[el.dataset.pid];
+      if (st){ st.val = Math.max(1, Math.min(20, st.val + parseInt(el.dataset.moStep, 10))); renderMarkOthers(); }
+    };
+  });
+  tab.querySelectorAll("[data-mo-set]").forEach(el => {
+    el.onclick = () => {
+      const st = markOthersStepper[el.dataset.moSet];
+      if (st){ saveScore(el.dataset.moSet, st.val); renderMarkOthers(); }
+    };
   });
 }
 
