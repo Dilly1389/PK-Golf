@@ -626,6 +626,7 @@ const GAME_MODES = [
   { key: "stableford",  label: "Stableford" },
   { key: "matchplay",  label: "Match play (2 v 2)" },
   { key: "matchplay3", label: "3-way match play" },
+  { key: "matchplay4", label: "4-way match play" },
   { key: "betterball", label: "Betterball Stableford" },
   { key: "alliance",   label: "Alliance" },
   { key: "bbb",        label: "Bingo Bango Bongo" },
@@ -638,6 +639,7 @@ const GAME_MODE_HELP = {
   stableford: "Points per hole based on your score vs par, adjusted for handicap. Highest points wins.",
   matchplay: "Two pairs go head-to-head hole by hole - whichever pair has the better net score on a hole wins it. Match is decided once it can't be caught.",
   matchplay3: "Same idea as match play, but three individual players compete hole by hole instead of two pairs.",
+  matchplay4: "Same idea as 3-way match play, but all four players in the group compete as individuals: lowest net score wins the hole (2 points outright, 1 point each on a tie for best).",
   betterball: "Each pair's score for a hole is the better of its two players' Stableford points that hole.",
   alliance: "Each team's score for a hole counts the best handful of its four players' net scores - you pick how many count (e.g. best 2 of 4).",
   bbb: "Points for three separate things each hole: first on the green, closest to the pin, and first in the hole - rewards more than just the lowest score.",
@@ -2840,7 +2842,7 @@ function renderNewRound(){
     const isAlliance = selected === "alliance";
     const isBetterball = selected === "betterball";
     const isPiekfyn = selected === "piekfyn";
-    const isMatchStyle = selected === "matchplay" || selected === "betterball" || selected === "matchplay3";
+    const isMatchStyle = selected === "matchplay" || selected === "betterball" || selected === "matchplay3" || selected === "matchplay4";
     const isTeamMode = selected === "matchplay" || selected === "piekfyn" || selected === "betterball";
     document.getElementById("allianceOptions").style.display = isAlliance ? "" : "none";
     document.getElementById("scrambleDriveOptions").style.display = (isAlliance || isBetterball) ? "" : "none";
@@ -5823,6 +5825,7 @@ function buildBoardsHtml(bundle, opts){
   if (round.gameModes.includes("stroke")) html += buildStrokeBoard(players, holes, detail);
   if (round.gameModes.includes("matchplay")) html += buildMatchPlayBoard(players, holes, detail, startHoleFor(bundle));
   if (round.gameModes.includes("matchplay3")) html += buildMatchPlay3Board(bundle, detail);
+  if (round.gameModes.includes("matchplay4")) html += buildMatchPlay3Board(bundle, detail, 4);
   if (round.gameModes.includes("betterball")) html += buildBetterballBoard(bundle, detail) + buildBetterballContributionBoard(bundle, detail);
   if (round.gameModes.includes("alliance")) html += buildAllianceBoard(bundle, detail) + buildAllianceContributionBoard(bundle, detail);
   if (round.gameModes.includes("bbb")) html += buildBBBBoard(bundle, detail);
@@ -5985,10 +5988,12 @@ function matchPlay3WonHoles(players, holes, detail, playerId){
   return won;
 }
 
-function buildMatchPlay3Board(bundle, detail){
+// Also serves 4-way match play: same per-hole points, just four individual players (size = 3 or 4).
+function buildMatchPlay3Board(bundle, detail, size = 3){
   const { players, holes } = bundle;
-  if (players.length !== 3){
-    return `<div class="card"><strong>3-way match play</strong><p class="muted">Needs exactly 3 players.</p></div>`;
+  const title = `${size}-way match play`;
+  if (players.length !== size){
+    return `<div class="card"><strong>${title}</strong><p class="muted">Needs exactly ${size} players.</p></div>`;
   }
   const points = computeMatchPlay3Points(players, holes, detail);
   const gross = totalsFor(players, holes, detail, "gross");
@@ -5998,7 +6003,7 @@ function buildMatchPlay3Board(bundle, detail){
 
   return `
   <div class="card">
-    <strong>3-way match play</strong>
+    <strong>${title}</strong>
     <span class="muted">— net score wins the hole: 2 pts outright, 1 pt each on a tie for best, 1 pt each if all square</span>
     <table style="margin-top:8px;">
       <tr>${posHead()}<th class="name-col">Player</th><th>Thru</th><th>Points</th><th>Total shots</th></tr>
@@ -6443,6 +6448,7 @@ function buildCompetitionBody(comp, mode, bundles){
   if (mode === "alliance") return stablefordHtml + buildCombinedAllianceBoard(bundles);
   if (mode === "matchplay") return stablefordHtml + buildPerFourballBoards(bundles, bundle => buildMatchPlayBoard(bundle.players, bundle.holes, computeDetail(bundle), startHoleFor(bundle)));
   if (mode === "matchplay3") return stablefordHtml + buildPerFourballBoards(bundles, bundle => buildMatchPlay3Board(bundle, computeDetail(bundle)));
+  if (mode === "matchplay4") return stablefordHtml + buildPerFourballBoards(bundles, bundle => buildMatchPlay3Board(bundle, computeDetail(bundle), 4));
   if (mode === "betterball") return stablefordHtml + buildPerFourballBoards(bundles, bundle => buildBetterballBoard(bundle, computeDetail(bundle)));
   return stablefordHtml + `<p class="muted">Unsupported game mode for a competition.</p>`;
 }
@@ -6921,7 +6927,7 @@ function openScorecard(playerId){
   const front = holes.filter(h => h.holeNumber <= 9);
   const back = holes.filter(h => h.holeNumber > 9);
   const showPts = true; // stableford points are always computed from detail, so always worth showing
-  const wonHoles = round.gameModes.includes("matchplay3")
+  const wonHoles = (round.gameModes.includes("matchplay3") || round.gameModes.includes("matchplay4"))
     ? matchPlay3WonHoles(players, holes, detail, playerId)
     : null;
 
@@ -7003,7 +7009,7 @@ function openScorecard(playerId){
           <div><div class="val">${countEntered(holes,player,detail,"net") ? sumField(holes,player,detail,"net") : "-"}</div><div class="lbl">Net</div></div>
           ${showPts ? `<div><div class="val">${countEntered(holes,player,detail,"pts") ? sumField(holes,player,detail,"pts") : "-"}</div><div class="lbl">Points</div></div>` : ""}
         </div>
-        ${wonHoles ? `<p class="muted" style="font-size:.72rem;margin-top:8px;">⬤ Circled score — won that hole outright in the 3-way match</p>` : ""}
+        ${wonHoles ? `<p class="muted" style="font-size:.72rem;margin-top:8px;">⬤ Circled score — won that hole outright in the ${round.gameModes.includes("matchplay4") ? "4" : "3"}-way match</p>` : ""}
         ${scrambleLegend(currentBundle)}
       </div>
     </div>
