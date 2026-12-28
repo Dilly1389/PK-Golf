@@ -2934,7 +2934,7 @@ function renderNewRound(){
 
     // Remember anything already typed, accumulating across every change — so a fourball's
     // details survive even if the count is shrunk past it and later grown back to it again.
-    playersBox.querySelectorAll("input.p-name, input.p-hcp, select.p-team, select.p-friend, input.fb-tee-time, select.fb-starting-hole, input.fb-number, input.fb-name").forEach(el => {
+    playersBox.querySelectorAll("input.p-name, input.p-hcp, select.p-team, input.p-color, select.p-friend, input.fb-tee-time, select.fb-starting-hole, input.fb-number, input.fb-name").forEach(el => {
       if (el.value) playerFieldMemory[el.id] = el.value;
     });
 
@@ -2991,6 +2991,11 @@ function renderNewRound(){
             </select>
           </div>
         </div>
+      </div>
+      <div class="mp-color-row" data-fb="${fb}" data-slot="${i}" style="display:none;margin:-2px 0 10px;">
+        <label style="margin-bottom:4px;">Player ${i}'s match colour</label>
+        <input type="hidden" class="p-color" id="${playerFieldId(fb,i,'color')}" value="">
+        <div class="mp-color-swatches" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
       </div>`).join("") + `
       <div class="piekfyn-pairing-box" data-fb="${fb}" style="display:none;margin:4px 0 8px;">
         <label>${fourballCount > 1 ? `Fourball ${fb} — ` : ""}Individual match pairings</label>
@@ -3040,6 +3045,11 @@ function renderNewRound(){
     }
     if (selectedMode === "piekfyn") refreshAllPairingOptions();
 
+    // Match colours (3-way / 4-way match play only): shown per player, each fourball's picks kept distinct.
+    const showColors = selectedMode === "matchplay3" || selectedMode === "matchplay4";
+    playersBox.querySelectorAll(".mp-color-row").forEach(row => { row.style.display = showColors ? "" : "none"; });
+    if (showColors) for (let fb = 1; fb <= fourballCount; fb++) refreshColorSwatches(fb, playerSlots);
+
     document.querySelectorAll(".team-col").forEach(col => {
       col.style.display = (selectedMode === "matchplay" || selectedMode === "piekfyn" || selectedMode === "betterball") ? "" : "none";
     });
@@ -3047,6 +3057,31 @@ function renderNewRound(){
       box.style.display = selectedMode === "piekfyn" ? "" : "none";
     });
   }
+
+  // Draws the colour swatches for one fourball: the chosen (or auto-assigned) colour is outlined, and a
+  // colour another player in the same fourball already has is greyed out. An untouched player stays "auto".
+  function refreshColorSwatches(fb, slots){
+    const fakePlayers = slots.map(i => ({ id: i, matchColor: (document.getElementById(playerFieldId(fb,i,'color')) || {}).value || "" }));
+    const effective = matchPlayerColors(fakePlayers);
+    slots.forEach(i => {
+      const row = document.querySelector(`.mp-color-row[data-fb="${fb}"][data-slot="${i}"]`);
+      if (!row) return;
+      const mine = effective.get(i);
+      row.querySelector(".mp-color-swatches").innerHTML = MATCH_PLAYER_COLORS.map(c => {
+        const taken = slots.some(o => o !== i && effective.get(o) === c);
+        return `<button type="button" class="setup-color-swatch" data-fb="${fb}" data-slot="${i}" data-color="${c}" ${taken ? "disabled" : ""} title="${MATCH_COLOR_NAMES[c]}" style="width:28px;height:28px;padding:0;border-radius:50%;background:${c};border:3px solid ${mine === c ? "var(--ink)" : "transparent"};opacity:${taken ? ".25" : "1"};cursor:${taken ? "not-allowed" : "pointer"};"></button>`;
+      }).join("");
+    });
+  }
+  document.getElementById("playersBox").addEventListener("click", (e) => {
+    const btn = e.target.closest(".setup-color-swatch");
+    if (!btn || btn.disabled) return;
+    const fb = parseInt(btn.dataset.fb, 10), slot = parseInt(btn.dataset.slot, 10);
+    document.getElementById(playerFieldId(fb, slot, 'color')).value = btn.dataset.color;
+    playerFieldMemory[playerFieldId(fb, slot, 'color')] = btn.dataset.color;
+    const mode = document.querySelector('input[name="gameMode"]:checked')?.value;
+    refreshColorSwatches(fb, Array.from({length: playerCountForMode(mode)}, (_,k) => k+1));
+  });
 
   // Called whenever the fourball count changes or players are re-rendered, so every
   // fourball's pairing picker (not just Fourball 1's) reflects its own current teams.
@@ -3196,6 +3231,7 @@ function readPlayersForFourball(fb, playerCount){
     const idPrefix = fb === 1 ? `p${i}` : `fb${fb}-p${i}`;
     const teamEl = document.getElementById(`${idPrefix}-team`);
     const friendEl = document.getElementById(`${idPrefix}-friend`);
+    const colorEl = document.getElementById(`${idPrefix}-color`);
     return {
       name: document.getElementById(`${idPrefix}-name`).value.trim() || `Fourball ${fb} · Player ${i}`,
       playingHandicap: parseInt(document.getElementById(`${idPrefix}-hcp`).value || "0", 10),
@@ -3204,7 +3240,10 @@ function readPlayersForFourball(fb, playerCount){
       // wireFriendPicker) - this is what gets this player Player mode on the scoring link
       // instead of only ever being scored by the marker (see isSoloView/renderScorer).
       golferUid: (friendEl && friendEl.value) ? friendEl.value : null,
-      sortOrder: i
+      sortOrder: i,
+      // Only 3-/4-way match play shows the colour picker; an unset pick stays out of the doc so the
+      // scorecard assigns a distinct default (see matchPlayerColors).
+      ...(colorEl && colorEl.value ? { matchColor: colorEl.value } : {})
     };
   });
 }
