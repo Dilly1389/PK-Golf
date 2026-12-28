@@ -6020,6 +6020,21 @@ function matchPlay3WonHoles(players, holes, detail, playerId){
 }
 
 // Also serves 4-way match play: same per-hole points, just four individual players (size = 3 or 4).
+// Points this player took on each hole (2 outright, 1 for a tie for best, 0 otherwise) - the per-hole
+// breakdown behind computeMatchPlay3Points, shown as a "Match pts" row on the scorecard. A hole nobody has
+// finished scoring is simply absent, so the row shows "-" there.
+function matchPlay3HolePoints(players, holes, detail, playerId){
+  const out = new Map();
+  for (const h of holes){
+    const nets = players.map(p => ({ id: p.id, net: detail[p.id][h.holeNumber].net }));
+    if (nets.some(n => n.net == null)) continue;
+    const best = Math.min(...nets.map(n => n.net));
+    const winners = nets.filter(n => n.net === best);
+    out.set(h.holeNumber, winners.some(w => w.id === playerId) ? (winners.length === 1 ? 2 : 1) : 0);
+  }
+  return out;
+}
+
 function buildMatchPlay3Board(bundle, detail, size = 3){
   const { players, holes } = bundle;
   const title = `${size}-way match play`;
@@ -6963,6 +6978,9 @@ function openScorecard(playerId){
     : null;
 
   const parTotal = holes.reduce((a,h)=>a+h.par,0);
+  const holePts = wonHoles ? matchPlay3HolePoints(players, holes, detail, playerId) : null;
+  const mpCells = subset => subset.map(h => `<td>${holePts.has(h.holeNumber) ? holePts.get(h.holeNumber) : "-"}</td>`).join("");
+  const mpSum = subset => { const v = subset.filter(h => holePts.has(h.holeNumber)); return v.length ? v.reduce((a,h) => a + holePts.get(h.holeNumber), 0) : "-"; };
 
   const grossThru = countEntered(holes, player, detail, "gross");
 
@@ -7021,6 +7039,15 @@ function openScorecard(playerId){
               ${aggCell(back, player, detail, "net")}
               ${aggCell(holes, player, detail, "net")}
             </tr>
+            ${holePts ? `
+            <tr>
+              <td class="label-col">Match pts</td>
+              ${mpCells(front)}
+              <td class="agg-col">${mpSum(front)}</td>
+              ${mpCells(back)}
+              <td class="agg-col">${mpSum(back)}</td>
+              <td class="agg-col">${mpSum(holes)}</td>
+            </tr>` : ""}
             ${showPts ? `
             <tr>
               <td class="label-col">Points</td>
@@ -7040,7 +7067,7 @@ function openScorecard(playerId){
           <div><div class="val">${countEntered(holes,player,detail,"net") ? sumField(holes,player,detail,"net") : "-"}</div><div class="lbl">Net</div></div>
           ${showPts ? `<div><div class="val">${countEntered(holes,player,detail,"pts") ? sumField(holes,player,detail,"pts") : "-"}</div><div class="lbl">Points</div></div>` : ""}
         </div>
-        ${wonHoles ? `<p class="muted" style="font-size:.72rem;margin-top:8px;">⬤ Circled score — won that hole outright in the ${round.gameModes.includes("matchplay4") ? "4" : "3"}-way match</p>` : ""}
+        ${wonHoles ? `<p class="muted" style="font-size:.72rem;margin-top:8px;">⬤ Circled score — won that hole outright in the ${round.gameModes.includes("matchplay4") ? "4" : "3"}-way match. Match pts: 2 = won the hole, 1 = tied for best, 0 = lost it.</p>` : ""}
         ${scrambleLegend(currentBundle)}
       </div>
     </div>
