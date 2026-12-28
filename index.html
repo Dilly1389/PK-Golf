@@ -6954,10 +6954,25 @@ function scrambleDriveMarkFor(bundle, holeNumber, playerId){
 }
 // One fixed colour per player (by their position in the group) for the match play scorecards - a shared
 // hole is ringed in the colour of the player you shared it with.
-const MATCH_PLAYER_COLORS = ["#1d6fd1", "#e67e22", "#2e9e4f", "#8e44ad"];   // blue, orange, green, purple
+// Players pick their own from this palette (saved as matchColor on their player doc); anyone who hasn't picked
+// gets the first colour nobody else has taken, in group order, so the four are always different.
+const MATCH_PLAYER_COLORS = ["#1d6fd1", "#e67e22", "#2e9e4f", "#8e44ad", "#d63031", "#00a6a6", "#e84393", "#8d5a2b"];
+const MATCH_COLOR_NAMES = { "#1d6fd1":"Blue", "#e67e22":"Orange", "#2e9e4f":"Green", "#8e44ad":"Purple", "#d63031":"Red", "#00a6a6":"Teal", "#e84393":"Pink", "#8d5a2b":"Brown" };
+function matchPlayerColors(players){
+  const out = new Map();
+  const used = new Set();
+  players.forEach(p => {
+    if (p.matchColor && MATCH_PLAYER_COLORS.includes(p.matchColor) && !used.has(p.matchColor)){ out.set(p.id, p.matchColor); used.add(p.matchColor); }
+  });
+  players.forEach(p => {
+    if (out.has(p.id)) return;
+    const c = MATCH_PLAYER_COLORS.find(x => !used.has(x)) || MATCH_PLAYER_COLORS[0];
+    out.set(p.id, c); used.add(c);
+  });
+  return out;
+}
 function matchPlayerColor(players, playerId){
-  const i = players.findIndex(p => p.id === playerId);
-  return MATCH_PLAYER_COLORS[(i < 0 ? 0 : i) % MATCH_PLAYER_COLORS.length];
+  return matchPlayerColors(players).get(playerId) || MATCH_PLAYER_COLORS[0];
 }
 // Holes where this player shared the point with exactly ONE other player (two tied for best net):
 // hole number -> that other player's id.
@@ -6999,7 +7014,7 @@ function aggCell(subset, player, detail, field){
   return `<td class="agg-col">${n === 0 ? "-" : sumField(subset, player, detail, field)}</td>`;
 }
 
-function openScorecard(playerId){
+function openScorecard(playerId, keepLayer){
   if (!currentBundle) return;
   const { round, holes, players } = currentBundle;
   const player = players.find(p => p.id === playerId);
@@ -7109,7 +7124,17 @@ function openScorecard(playerId){
         ${wonHoles ? `<div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:.74rem;align-items:center;">
           <span class="muted">Shared a hole? Ringed in the other player's colour:</span>
           ${players.map(p => `<span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;border-radius:50%;border:3px solid ${colorFor(p.id)};display:inline-block;"></span>${escapeHtml(p.name)}</span>`).join("")}
-        </div>` : ""}
+        </div>
+        ${currentBundle === scorerData ? `<div style="margin-top:10px;font-size:.78rem;">
+          <div class="muted" style="margin-bottom:4px;">${escapeHtml(player.name)}'s colour — tap to change:</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            ${MATCH_PLAYER_COLORS.map(c => {
+              const mine = colorFor(playerId) === c;
+              const takenBy = players.find(o => o.id !== playerId && colorFor(o.id) === c);
+              return `<button type="button" class="mp-color-swatch" data-color="${c}" ${takenBy ? "disabled" : ""} title="${MATCH_COLOR_NAMES[c]}${takenBy ? " (" + escapeHtml(takenBy.name) + ")" : ""}" style="width:30px;height:30px;padding:0;border-radius:50%;background:${c};border:3px solid ${mine ? "var(--ink)" : "transparent"};opacity:${takenBy ? ".25" : "1"};cursor:${takenBy ? "not-allowed" : "pointer"};"></button>`;
+            }).join("")}
+          </div>
+        </div>` : ""}` : ""}
         ${scrambleLegend(currentBundle)}
       </div>
     </div>
@@ -7118,11 +7143,22 @@ function openScorecard(playerId){
   const wrapper = document.createElement("div");
   wrapper.innerHTML = html;
   document.body.appendChild(wrapper.firstElementChild);
-  pushPkLayer("scorecardModal");
+  if (!keepLayer) pushPkLayer("scorecardModal");
 
   const overlay = document.getElementById("scorecardOverlay");
   document.getElementById("scorecardCloseBtn").onclick = closeScorecard;
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeScorecard(); });
+  overlay.querySelectorAll(".mp-color-swatch").forEach(btn => {
+    btn.onclick = async () => {
+      if (btn.disabled) return;
+      const color = btn.dataset.color;
+      try { await updateDoc(doc(db, "golf_rounds", round.id, "players", playerId), { matchColor: color }); }
+      catch(e){ alert("Couldn't save the colour - check your connection and try again."); return; }
+      player.matchColor = color;
+      removeScorecardOverlayUI();
+      openScorecard(playerId, true);   // redraw in place; the back-button layer from the first open is still there
+    };
+  });
 }
 
 // Reached from the scoring screen's own hamburger menu (#drawerLeaderboardLink) so a marker
