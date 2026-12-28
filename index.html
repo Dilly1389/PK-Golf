@@ -7039,7 +7039,16 @@ function openScorecard(playerId){
               ${aggCell(back, player, detail, "net")}
               ${aggCell(holes, player, detail, "net")}
             </tr>
-            ${holePts ? `
+            ${showPts ? `
+            <tr>
+              <td class="label-col">Stableford pts</td>
+              ${scoreCell(front, player, detail, "pts")}
+              ${aggCell(front, player, detail, "pts")}
+              ${scoreCell(back, player, detail, "pts")}
+              ${aggCell(back, player, detail, "pts")}
+              ${aggCell(holes, player, detail, "pts")}
+            </tr>` : ""}
+                      ${holePts ? `
             <tr>
               <td class="label-col">Match pts</td>
               ${mpCells(front)}
@@ -7048,16 +7057,7 @@ function openScorecard(playerId){
               <td class="agg-col">${mpSum(back)}</td>
               <td class="agg-col">${mpSum(holes)}</td>
             </tr>` : ""}
-            ${showPts ? `
-            <tr>
-              <td class="label-col">Points</td>
-              ${scoreCell(front, player, detail, "pts")}
-              ${aggCell(front, player, detail, "pts")}
-              ${scoreCell(back, player, detail, "pts")}
-              ${aggCell(back, player, detail, "pts")}
-              ${aggCell(holes, player, detail, "pts")}
-            </tr>` : ""}
-          </tbody>
+</tbody>
         </table>
         </div>
 
@@ -7065,7 +7065,7 @@ function openScorecard(playerId){
           <div><div class="val">${grossThru}/18</div><div class="lbl">Thru</div></div>
           <div><div class="val">${countEntered(holes,player,detail,"gross") ? sumField(holes,player,detail,"gross") : "-"}</div><div class="lbl">Gross</div></div>
           <div><div class="val">${countEntered(holes,player,detail,"net") ? sumField(holes,player,detail,"net") : "-"}</div><div class="lbl">Net</div></div>
-          ${showPts ? `<div><div class="val">${countEntered(holes,player,detail,"pts") ? sumField(holes,player,detail,"pts") : "-"}</div><div class="lbl">Points</div></div>` : ""}
+          ${showPts ? `<div><div class="val">${countEntered(holes,player,detail,"pts") ? sumField(holes,player,detail,"pts") : "-"}</div><div class="lbl">Stableford pts</div></div>` : ""}
         </div>
         ${wonHoles ? `<p class="muted" style="font-size:.72rem;margin-top:8px;">⬤ Circled score — won that hole outright in the ${round.gameModes.includes("matchplay4") ? "4" : "3"}-way match. Match pts: 2 = won the hole, 1 = tied for best, 0 = lost it.</p>` : ""}
         ${scrambleLegend(currentBundle)}
