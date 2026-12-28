@@ -639,7 +639,7 @@ const GAME_MODE_HELP = {
   stableford: "Points per hole based on your score vs par, adjusted for handicap. Highest points wins.",
   matchplay: "Two pairs go head-to-head hole by hole - whichever pair has the better net score on a hole wins it. Match is decided once it can't be caught.",
   matchplay3: "Same idea as match play, but three individual players compete hole by hole instead of two pairs.",
-  matchplay4: "Same idea as 3-way match play, but all four players in the group compete as individuals: lowest net score wins the hole (2 points outright, 1 point each on a tie for best).",
+  matchplay4: "Same idea as 3-way match play, but all four players in the group compete as individuals: lowest net score wins the hole (2 points outright, 1 point each if exactly two tie for best, no points if three or all four tie).",
   betterball: "Each pair's score for a hole is the better of its two players' Stableford points that hole.",
   alliance: "Each team's score for a hole counts the best handful of its four players' net scores - you pick how many count (e.g. best 2 of 4).",
   bbb: "Points for three separate things each hole: first on the green, closest to the pin, and first in the hole - rewards more than just the lowest score.",
@@ -5985,6 +5985,13 @@ function buildMatchPlayBoard(players, holes, detail, startHole){
 // a pair tied for best with the third beaten, or 1 each if all three tie.
 // Unlike the 2-player match (a running holes-up/down count), this totals to a
 // points table since a three-way tie has no "up/down" equivalent.
+// Points one player-hole result is worth. 3-way: 2 outright, 1 each on a tie for best (incl. all three square).
+// 4-way: 2 outright, 1 each ONLY when exactly two are tied for best; three or four tied for best = no points.
+function matchPlayHolePointsFor(winnerCount, fieldSize){
+  if (winnerCount === 1) return 2;
+  if (fieldSize >= 4) return winnerCount === 2 ? 1 : 0;
+  return 1;
+}
 function computeMatchPlay3Points(players, holes, detail){
   const points = {};
   players.forEach(p => { points[p.id] = { sum: 0, thru: 0 }; });
@@ -5996,7 +6003,7 @@ function computeMatchPlay3Points(players, holes, detail){
     const best = Math.min(...nets.map(n => n.net));
     const winners = nets.filter(n => n.net === best);
     // 1 outright winner -> 2 points; 2 tied for best -> 1 point each; all 3 tied -> 1 each
-    const pointsForWinner = winners.length === 1 ? 2 : 1;
+    const pointsForWinner = matchPlayHolePointsFor(winners.length, players.length);
     winners.forEach(w => { points[w.p.id].sum += pointsForWinner; });
     players.forEach(p => { points[p.id].thru++; });
   }
@@ -6030,7 +6037,7 @@ function matchPlay3HolePoints(players, holes, detail, playerId){
     if (nets.some(n => n.net == null)) continue;
     const best = Math.min(...nets.map(n => n.net));
     const winners = nets.filter(n => n.net === best);
-    out.set(h.holeNumber, winners.some(w => w.id === playerId) ? (winners.length === 1 ? 2 : 1) : 0);
+    out.set(h.holeNumber, winners.some(w => w.id === playerId) ? matchPlayHolePointsFor(winners.length, players.length) : 0);
   }
   return out;
 }
@@ -6050,7 +6057,9 @@ function buildMatchPlay3Board(bundle, detail, size = 3){
   return `
   <div class="card">
     <strong>${title}</strong>
-    <span class="muted">— net score wins the hole: 2 pts outright, 1 pt each on a tie for best, 1 pt each if all square</span>
+    <span class="muted">${size === 4
+      ? "— lowest net score wins the hole: 2 pts outright, 1 pt each if exactly two tie for best, no points if three or all four tie"
+      : "— net score wins the hole: 2 pts outright, 1 pt each on a tie for best, 1 pt each if all square"}</span>
     <table style="margin-top:8px;">
       <tr>${posHead()}<th class="name-col">Player</th><th>Thru</th><th>Points</th><th>Total shots</th></tr>
       ${rows.map((r,i) => `
@@ -7067,7 +7076,7 @@ function openScorecard(playerId){
           <div><div class="val">${countEntered(holes,player,detail,"net") ? sumField(holes,player,detail,"net") : "-"}</div><div class="lbl">Net</div></div>
           ${showPts ? `<div><div class="val">${countEntered(holes,player,detail,"pts") ? sumField(holes,player,detail,"pts") : "-"}</div><div class="lbl">Stableford pts</div></div>` : ""}
         </div>
-        ${wonHoles ? `<p class="muted" style="font-size:.72rem;margin-top:8px;">⬤ Circled score — won that hole outright in the ${round.gameModes.includes("matchplay4") ? "4" : "3"}-way match. Match pts: 2 = won the hole, 1 = tied for best, 0 = lost it.</p>` : ""}
+        ${wonHoles ? `<p class="muted" style="font-size:.72rem;margin-top:8px;">⬤ Circled score — won that hole outright in the ${round.gameModes.includes("matchplay4") ? "4" : "3"}-way match. Match pts: 2 = won the hole, 1 = tied for best${round.gameModes.includes("matchplay4") ? " with exactly one other" : ""}, 0 = lost it${round.gameModes.includes("matchplay4") ? " or 3+ tied for best" : ""}.</p>` : ""}
         ${scrambleLegend(currentBundle)}
       </div>
     </div>
