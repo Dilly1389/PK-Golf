@@ -1318,7 +1318,8 @@ function renderScoringDrawer(scheduleLinkHtml, showFinish, competitionId){
       <div class="app-drawer-head">Round menu</div>
       ${scheduleLinkHtml}
       ${competitionId ? `<button type="button" id="drawerLeaderboardLink" class="drawer-link" data-competition="${competitionId}">${svgIcon("trophy")} Leaderboard QR &amp; link</button>` : ""}
-      <button type="button" id="drawerShareLinks" class="drawer-link">${svgIcon("share")} Share spectator &amp; scorer link</button>
+      <button type="button" id="drawerShareSpectator" class="drawer-link share-link-btn" data-kind="spectator">${svgIcon("share")} Share spectator link</button>
+      <button type="button" id="drawerShareScorer" class="drawer-link share-link-btn" data-kind="scorer">${svgIcon("share")} Share scorer link</button>
       <a href="#/preferences" class="drawer-link">${svgIcon("gear")} Preferences</a>
       ${showFinish ? `<div style="padding:16px 18px;margin-top:auto;border-top:1px solid var(--line);"><button id="finishBtn" type="button" style="width:100%;background:var(--danger);border-color:var(--danger);">Finish round</button></div>` : ""}
     </nav>`;
@@ -3945,7 +3946,10 @@ function buildScheduleViewHtml(bundle){
           <input type="text" readonly value="${location.origin + location.pathname}#/play/${round.id}" onclick="this.select()">
           <button class="ghost" id="copyScoreLinkBtn" data-url="${location.origin + location.pathname}#/play/${round.id}">Copy</button>
         </div>
-        <button type="button" class="share-links-btn" style="margin-top:10px;width:100%;">${svgIcon("share")} Share spectator &amp; scorer link</button>
+        <div class="row" style="margin-top:10px;gap:8px;">
+          <button type="button" class="share-link-btn" data-kind="spectator" style="flex:1;">${svgIcon("share")} Share spectator link</button>
+          <button type="button" class="share-link-btn" data-kind="scorer" style="flex:1;">${svgIcon("share")} Share scorer link</button>
+        </div>
       </div>
     </details>
 
@@ -4403,21 +4407,28 @@ function wireFinishRoundButtons(roundId){
   document.querySelectorAll(".finish-round-btn").forEach(b => { b.onclick = () => finishRound(roundId); });
 }
 
-// One message with both links: spectators (watch live, read-only) and scorers (can enter scores).
-// Uses the phone's share sheet where there is one (WhatsApp etc.), otherwise copies the text.
-async function shareRoundLinks(){
+// Shares ONE link at a time - "spectator" (watch live, read-only) or "scorer" (can enter scores) - so the
+// scorer link is never sent to spectators by accident. Uses the phone's share sheet where there is one
+// (WhatsApp etc.), otherwise copies the text.
+async function shareRoundLink(kind){
   const round = scorerData && scorerData.round;
   if (!round) return;
   const base = location.origin + location.pathname;
-  const lines = [`${round.name || round.courseName || "Golf round"}`];
-  if (round.spectatorCode) lines.push(`Watch live: ${base}#/spectate/${round.spectatorCode}`);
-  lines.push(`Score: ${base}#/play/${round.id}`);
-  const text = lines.join("\n");
+  const title = round.name || round.courseName || "Golf round";
+  let url, text;
+  if (kind === "spectator"){
+    if (!round.spectatorCode){ alert("This round has no spectator link."); return; }
+    url = `${base}#/spectate/${round.spectatorCode}`;
+    text = `${title} - watch live: ${url}`;
+  } else {
+    url = `${base}#/play/${round.id}`;
+    text = `${title} - score this round: ${url}`;
+  }
   try {
-    if (navigator.share){ await navigator.share({ title: lines[0], text }); return; }
+    if (navigator.share){ await navigator.share({ title, text }); return; }
   } catch(e){ if (e && e.name === "AbortError") return; }
-  try { await navigator.clipboard.writeText(text); alert("Spectator and scorer links copied."); }
-  catch(e){ prompt("Copy these links:", text); }
+  try { await navigator.clipboard.writeText(text); alert(`${kind === "spectator" ? "Spectator" : "Scorer"} link copied.`); }
+  catch(e){ prompt("Copy this link:", text); }
 }
 
 async function finishRound(roundId){
@@ -7768,8 +7779,9 @@ document.addEventListener("click", (e) => {
     switchScorerTab("schedule");
     return;
   }
-  if (e.target.closest("#drawerShareLinks, .share-links-btn")){
-    shareRoundLinks();
+  const shareBtn = e.target.closest(".share-link-btn");
+  if (shareBtn){
+    shareRoundLink(shareBtn.dataset.kind);
     return;
   }
   const leaderboardLinkBtn = e.target.closest("#drawerLeaderboardLink");
