@@ -6952,7 +6952,30 @@ function scrambleDriveMarkFor(bundle, holeNumber, playerId){
   if (rec.playerId === playerId || rec.teamA === playerId || rec.teamB === playerId) return "*";
   return "";
 }
-function scoreCellGross(subset, player, detail, bundle, wonHoles){
+// One fixed colour per player (by their position in the group) for the match play scorecards - a shared
+// hole is ringed in the colour of the player you shared it with.
+const MATCH_PLAYER_COLORS = ["#1d6fd1", "#e67e22", "#2e9e4f", "#8e44ad"];   // blue, orange, green, purple
+function matchPlayerColor(players, playerId){
+  const i = players.findIndex(p => p.id === playerId);
+  return MATCH_PLAYER_COLORS[(i < 0 ? 0 : i) % MATCH_PLAYER_COLORS.length];
+}
+// Holes where this player shared the point with exactly ONE other player (two tied for best net):
+// hole number -> that other player's id.
+function matchPlay3SharedHoles(players, holes, detail, playerId){
+  const shared = new Map();
+  for (const h of holes){
+    const nets = players.map(p => ({ id: p.id, net: detail[p.id][h.holeNumber].net }));
+    if (nets.some(n => n.net == null)) continue;
+    const best = Math.min(...nets.map(n => n.net));
+    const winners = nets.filter(n => n.net === best);
+    if (winners.length === 2 && winners.some(w => w.id === playerId)){
+      shared.set(h.holeNumber, winners.find(w => w.id !== playerId).id);
+    }
+  }
+  return shared;
+}
+
+function scoreCellGross(subset, player, detail, bundle, wonHoles, sharedHoles, colorFor){
   return subset.map(h => {
     const v = detail[player.id][h.holeNumber].gross;
     const mark = scrambleDriveMarkFor(bundle, h.holeNumber, player.id);
@@ -6961,9 +6984,13 @@ function scoreCellGross(subset, player, detail, bundle, wonHoles){
     // Same circled-score treatment already used elsewhere to mark a counted
     // score (Alliance/Betterball scorecards) - here it marks a hole this
     // player won outright in 3-way match play.
-    const content = (wonHoles && wonHoles.has(h.holeNumber))
-      ? `<span class="circled-score">${label}</span>`
-      : label;
+    let content = label;
+    if (wonHoles && wonHoles.has(h.holeNumber)){
+      content = `<span class="circled-score">${label}</span>`;
+    } else if (sharedHoles && sharedHoles.has(h.holeNumber)){
+      // Shared the point with one other player: ring in THEIR colour.
+      content = `<span class="circled-score" style="border-color:${colorFor(sharedHoles.get(h.holeNumber))};background:transparent;">${label}</span>`;
+    }
     return `<td>${content}</td>`;
   }).join("");
 }
@@ -6988,6 +7015,8 @@ function openScorecard(playerId){
 
   const parTotal = holes.reduce((a,h)=>a+h.par,0);
   const holePts = wonHoles ? matchPlay3HolePoints(players, holes, detail, playerId) : null;
+  const sharedHoles = wonHoles ? matchPlay3SharedHoles(players, holes, detail, playerId) : null;
+  const colorFor = id => matchPlayerColor(players, id);
   const mpCells = subset => subset.map(h => `<td>${holePts.has(h.holeNumber) ? holePts.get(h.holeNumber) : "-"}</td>`).join("");
   const mpSum = subset => { const v = subset.filter(h => holePts.has(h.holeNumber)); return v.length ? v.reduce((a,h) => a + holePts.get(h.holeNumber), 0) : "-"; };
 
@@ -7034,9 +7063,9 @@ function openScorecard(playerId){
             </tr>
             <tr class="gross-row">
               <td class="label-col">Gross</td>
-              ${scoreCellGross(front, player, detail, currentBundle, wonHoles)}
+              ${scoreCellGross(front, player, detail, currentBundle, wonHoles, sharedHoles, colorFor)}
               ${aggCell(front, player, detail, "gross")}
-              ${scoreCellGross(back, player, detail, currentBundle, wonHoles)}
+              ${scoreCellGross(back, player, detail, currentBundle, wonHoles, sharedHoles, colorFor)}
               ${aggCell(back, player, detail, "gross")}
               ${aggCell(holes, player, detail, "gross")}
             </tr>
@@ -7077,6 +7106,10 @@ function openScorecard(playerId){
           ${showPts ? `<div><div class="val">${countEntered(holes,player,detail,"pts") ? sumField(holes,player,detail,"pts") : "-"}</div><div class="lbl">Stableford pts</div></div>` : ""}
         </div>
         ${wonHoles ? `<p class="muted" style="font-size:.72rem;margin-top:8px;">⬤ Circled score — won that hole outright in the ${round.gameModes.includes("matchplay4") ? "4" : "3"}-way match. Match pts: 2 = won the hole, 1 = tied for best${round.gameModes.includes("matchplay4") ? " with exactly one other" : ""}, 0 = lost it${round.gameModes.includes("matchplay4") ? " or 3+ tied for best" : ""}.</p>` : ""}
+        ${wonHoles ? `<div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:.74rem;align-items:center;">
+          <span class="muted">Shared a hole? Ringed in the other player's colour:</span>
+          ${players.map(p => `<span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;border-radius:50%;border:3px solid ${colorFor(p.id)};display:inline-block;"></span>${escapeHtml(p.name)}</span>`).join("")}
+        </div>` : ""}
         ${scrambleLegend(currentBundle)}
       </div>
     </div>
