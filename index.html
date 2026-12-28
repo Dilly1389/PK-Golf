@@ -367,6 +367,7 @@
     border:2px solid var(--brand-dark);background:var(--gold-dim);
     font-weight:800;padding:0 2px;margin-top:2px;font-size:.75rem;
   }
+  .mp-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline;}
   .shot-count{font-size:.65rem;color:var(--muted);line-height:1;}
   .pts-plain{display:inline-block;margin-top:2px;font-weight:700;font-size:.75rem;}
 
@@ -6104,7 +6105,7 @@ function buildMatchPlay3Board(bundle, detail, size = 3){
       ${rows.map((r,i) => `
         <tr class="${i===0 && r.pts.thru ? 'leader-row' : ''}">
           ${posCell(pos[i])}
-          <td class="name-col">${playerLink(r.p)}</td>
+          <td class="name-col"><span class="mp-dot" style="background:${matchPlayerColor(players, r.p.id)};" title="Match colour"></span>${playerLink(r.p)}</td>
           <td>${r.pts.thru}</td>
           <td>${r.pts.thru ? r.pts.sum : "-"}</td>
           <td>${r.g.count ? r.g.sum : "-"}</td>
