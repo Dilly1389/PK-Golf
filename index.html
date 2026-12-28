@@ -1201,6 +1201,7 @@ function svgIcon(name){
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
     menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
     trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0V4Z"/><path d="M8 5H5a3 3 0 0 0 3 3"/><path d="M16 5h3a3 3 0 0 1-3 3"/><path d="M12 13v3"/><path d="M9 20h6"/><path d="M10 20v-2.5a2 2 0 0 1 4 0V20"/>',
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.6l6.8-4M8.6 13.4l6.8 4"/>',
     scan: '<path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
     friends: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="8" r="2.5"/><path d="M15.5 14.3c2.6.4 4.5 2.6 4.5 5.7"/>',
@@ -1317,6 +1318,7 @@ function renderScoringDrawer(scheduleLinkHtml, showFinish, competitionId){
       <div class="app-drawer-head">Round menu</div>
       ${scheduleLinkHtml}
       ${competitionId ? `<button type="button" id="drawerLeaderboardLink" class="drawer-link" data-competition="${competitionId}">${svgIcon("trophy")} Leaderboard QR &amp; link</button>` : ""}
+      <button type="button" id="drawerShareLinks" class="drawer-link">${svgIcon("share")} Share spectator &amp; scorer link</button>
       <a href="#/preferences" class="drawer-link">${svgIcon("gear")} Preferences</a>
       ${showFinish ? `<div style="padding:16px 18px;margin-top:auto;border-top:1px solid var(--line);"><button id="finishBtn" type="button" style="width:100%;background:var(--danger);border-color:var(--danger);">Finish round</button></div>` : ""}
     </nav>`;
@@ -3943,6 +3945,7 @@ function buildScheduleViewHtml(bundle){
           <input type="text" readonly value="${location.origin + location.pathname}#/play/${round.id}" onclick="this.select()">
           <button class="ghost" id="copyScoreLinkBtn" data-url="${location.origin + location.pathname}#/play/${round.id}">Copy</button>
         </div>
+        <button type="button" class="share-links-btn" style="margin-top:10px;width:100%;">${svgIcon("share")} Share spectator &amp; scorer link</button>
       </div>
     </details>
 
@@ -4398,6 +4401,23 @@ function finishRoundRowHtml(finished, needsStart){
 }
 function wireFinishRoundButtons(roundId){
   document.querySelectorAll(".finish-round-btn").forEach(b => { b.onclick = () => finishRound(roundId); });
+}
+
+// One message with both links: spectators (watch live, read-only) and scorers (can enter scores).
+// Uses the phone's share sheet where there is one (WhatsApp etc.), otherwise copies the text.
+async function shareRoundLinks(){
+  const round = scorerData && scorerData.round;
+  if (!round) return;
+  const base = location.origin + location.pathname;
+  const lines = [`${round.name || round.courseName || "Golf round"}`];
+  if (round.spectatorCode) lines.push(`Watch live: ${base}#/spectate/${round.spectatorCode}`);
+  lines.push(`Score: ${base}#/play/${round.id}`);
+  const text = lines.join("\n");
+  try {
+    if (navigator.share){ await navigator.share({ title: lines[0], text }); return; }
+  } catch(e){ if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); alert("Spectator and scorer links copied."); }
+  catch(e){ prompt("Copy these links:", text); }
 }
 
 async function finishRound(roundId){
@@ -7746,6 +7766,10 @@ document.addEventListener("click", (e) => {
   }
   if (e.target.closest("#drawerScheduleLink")){
     switchScorerTab("schedule");
+    return;
+  }
+  if (e.target.closest("#drawerShareLinks, .share-links-btn")){
+    shareRoundLinks();
     return;
   }
   const leaderboardLinkBtn = e.target.closest("#drawerLeaderboardLink");
